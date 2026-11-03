@@ -152,7 +152,16 @@ export async function POST(request: Request) {
       })
     }
 
-    const registrationTokens = tokensData.map((t) => t.fcm_token)
+    const registrationTokens = Array.from(new Set(tokensData.map((t) => t.fcm_token).filter(Boolean)))
+
+    if (registrationTokens.length === 0) {
+      return NextResponse.json({
+        success: true,
+        message: 'Database notifications inserted, but no valid FCM tokens found.',
+        sentCount: 0,
+        failureCount: 0,
+      })
+    }
 
     // 5. Send multicast FCM notification message (or mock if Firebase Admin SDK is not initialized)
     if (!admin.apps.length) {
@@ -173,66 +182,91 @@ export async function POST(request: Request) {
       ? 'https://partner.scandriver.in/'
       : '/'
 
-    const message: admin.messaging.MulticastMessage = {
-      notification: {
-        title,
-        body: description,
-      },
-      data: {
-        title,
-        body: description,
-        bookingId: String(booking.id),
-        click_action: partnerAppUrl,
-      },
-      webpush: {
-        fcmOptions: {
-          link: partnerAppUrl,
-        },
-        notification: {
-          title,
-          body: description,
-          icon: '/android-chrome-192x192.png',
-          badge: '/favicon-32x32.png',
-          vibrate: [300, 100, 300, 100, 300],
-          tag: 'booking-alert',
-          renotify: true,
-          requireInteraction: true,
-        },
-      },
-      tokens: registrationTokens,
+    // FCM Multicast limit is strictly 500 tokens per request
+    const FCM_BATCH_SIZE = 500
+    const tokenBatches: string[][] = []
+    for (let i = 0; i < registrationTokens.length; i += FCM_BATCH_SIZE) {
+      tokenBatches.push(registrationTokens.slice(i, i + FCM_BATCH_SIZE))
     }
 
-    const response = await admin.messaging().sendEachForMulticast(message)
-    console.log(`Successfully dispatched FCM notifications. Success: ${response.successCount}, Failure: ${response.failureCount}`)
+    let totalSuccessCount = 0
+    let totalFailureCount = 0
+    const invalidTokens: string[] = []
 
-    // If there are failed tokens, we can clean them up from the database (optional but recommended)
-    if (response.failureCount > 0) {
-      const invalidTokens: string[] = []
-      response.responses.forEach((resp, idx) => {
-        if (!resp.success && resp.error) {
-          const errorCode = resp.error.code
-          if (
-            errorCode === 'messaging/invalid-registration-token' ||
-            errorCode === 'messaging/registration-token-not-registered'
-          ) {
-            invalidTokens.push(registrationTokens[idx])
+    await Promise.all(
+      tokenBatches.map(async (batchTokens) => {
+        const message: admin.messaging.MulticastMessage = {
+          notification: {
+            title,
+            body: description,
+          },
+          data: {
+            title,
+            body: description,
+            bookingId: String(booking.id),
+            click_action: partnerAppUrl,
+          },
+          webpush: {
+            fcmOptions: {
+              link: partnerAppUrl,
+            },
+            notification: {
+              title,
+              body: description,
+              icon: '/android-chrome-192x192.png',
+              badge: '/favicon-32x32.png',
+              vibrate: [300, 100, 300, 100, 300],
+              tag: 'booking-alert',
+              renotify: true,
+              requireInteraction: true,
+            },
+          },
+          tokens: batchTokens,
+        }
+
+        try {
+          const response = await admin.messaging().sendEachForMulticast(message)
+          totalSuccessCount += response.successCount
+          totalFailureCount += response.failureCount
+
+          if (response.failureCount > 0) {
+            response.responses.forEach((resp, idx) => {
+              if (!resp.success && resp.error) {
+                const errorCode = resp.error.code
+                if (
+                  errorCode === 'messaging/invalid-registration-token' ||
+                  errorCode === 'messaging/registration-token-not-registered'
+                ) {
+                  invalidTokens.push(batchTokens[idx])
+                }
+              }
+            })
           }
+        } catch (batchErr) {
+          console.error('Error dispatching FCM batch:', batchErr)
+          totalFailureCount += batchTokens.length
         }
       })
+    )
 
-      if (invalidTokens.length > 0) {
+    console.log(`Successfully dispatched FCM notifications. Success: ${totalSuccessCount}, Failure: ${totalFailureCount}`)
+
+    // If there are failed/expired tokens, clean them up from the database in batches
+    if (invalidTokens.length > 0) {
+      for (let i = 0; i < invalidTokens.length; i += 500) {
+        const invalidBatch = invalidTokens.slice(i, i + 500)
         await supabaseAdminClient
           .from('driver_fcm_tokens')
           .delete()
-          .in('fcm_token', invalidTokens)
-        console.log(`Cleaned up ${invalidTokens.length} expired FCM tokens from database.`)
+          .in('fcm_token', invalidBatch)
       }
+      console.log(`Cleaned up ${invalidTokens.length} expired FCM tokens from database.`)
     }
 
     return NextResponse.json({
       success: true,
-      sentCount: response.successCount,
-      failureCount: response.failureCount,
+      sentCount: totalSuccessCount,
+      failureCount: totalFailureCount,
     })
   } catch (err: any) {
     console.error('Error sending push notifications via FCM:', err)

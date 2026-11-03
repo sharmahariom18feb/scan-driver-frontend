@@ -50,9 +50,27 @@ export { app, messaging }
  * Requests browser permission for notifications and generates/returns the FCM token.
  */
 export const requestForToken = async (): Promise<string | null> => {
-  if (typeof window === 'undefined' || !messaging) return null
+  if (typeof window === 'undefined') return null
 
   try {
+    if (!('Notification' in window)) {
+      console.warn('Notifications not supported in this browser.')
+      return null
+    }
+
+    if (!messaging) {
+      try {
+        messaging = getMessaging(app)
+      } catch (mErr) {
+        console.warn('Could not initialize Firebase messaging:', mErr)
+      }
+    }
+
+    if (!messaging) {
+      console.warn('Firebase messaging is not available.')
+      return null
+    }
+
     const permission = await Notification.requestPermission()
     if (permission === 'granted') {
       let registration: ServiceWorkerRegistration | undefined = undefined
@@ -81,7 +99,7 @@ export const requestForToken = async (): Promise<string | null> => {
         return null
       }
     } else {
-      console.warn('Notification permission not granted by user.')
+      console.warn('Notification permission not granted by user:', permission)
       return null
     }
   } catch (err) {

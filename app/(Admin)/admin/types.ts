@@ -68,7 +68,7 @@ export interface Booking {
   vehicle: string
   special_instructions: string | null
   status: 'available' | 'accepted' | 'passed' | 'completed'
-  type: 'HOURLY' | 'WEEKLY' | 'MONTHLY' | 'OUTSTATION' | 'CORPORATE' | 'AIRPORT DROP' | 'EVENT'
+  type: 'HOURLY' | 'WEEKLY' | 'MONTHLY' | 'OUTSTATION' | 'CORPORATE' | 'AIRPORT DROP' | 'EVENT' | 'ONE WAY'
   driver_id: string | null
   admin_approved: boolean
   created_at: string

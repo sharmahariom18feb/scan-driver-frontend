@@ -20,7 +20,6 @@ import {
   Shuffle,
   Send,
   Radio,
-  Zap,
   ArrowRight,
   ShieldCheck,
   UserCheck,
@@ -34,66 +33,6 @@ import { formatBookingDateTime } from '@/lib/utils'
 interface FakeBookingsTabProps {
   onRefresh?: () => void
 }
-
-// Preset fake booking templates for quick deployment
-const QUICK_PRESETS = [
-  {
-    name: 'IGI Airport T3 to Noida',
-    customerName: 'Rohit Khanna',
-    phone: '9810234567',
-    pickup: 'Terminal 3, IGI Airport, New Delhi',
-    drop: 'Sector 62, Noida, Uttar Pradesh',
-    tripType: 'AIRPORT DROP' as const,
-    vehicle: 'Sedan (Dzire / Etios)',
-    duration: '1 hr 20 mins',
-    distance: '38 km',
-    fare: 850,
-    specialInstructions: 'Flight arrived, waiting at Pillar 14 with 2 suitcases.',
-    badge: 'Popular',
-  },
-  {
-    name: 'Gurgaon to Connaught Place',
-    customerName: 'Priya Sharma',
-    phone: '9871654321',
-    pickup: 'Cyber City, Phase 2, Gurugram',
-    drop: 'Connaught Place, Inner Circle, New Delhi',
-    tripType: 'HOURLY' as const,
-    vehicle: 'Sedan (Honda City)',
-    duration: '8 Hours',
-    distance: 'N/A',
-    fare: 700,
-    specialInstructions: 'Local business duty. Need clean AC car and punctual driver.',
-    badge: 'Hourly',
-  },
-  {
-    name: 'Delhi to Agra Outstation',
-    customerName: 'Vikram Malhotra',
-    phone: '9910987654',
-    pickup: 'Defence Colony, South Delhi',
-    drop: 'Taj East Gate Road, Agra, UP',
-    tripType: 'OUTSTATION' as const,
-    vehicle: 'SUV (Ertiga / Carens)',
-    duration: '1 Day',
-    distance: '215 km',
-    fare: 3600,
-    specialInstructions: 'Same day return trip via Yamuna Expressway. Tolls included.',
-    badge: 'High Value',
-  },
-  {
-    name: 'Vasant Kunj to Cyber Hub',
-    customerName: 'Amit Verma',
-    phone: '9818812345',
-    pickup: 'Ambience Mall, Vasant Kunj, New Delhi',
-    drop: 'DLF Cyber Hub, Gurugram',
-    tripType: 'HOURLY' as const,
-    vehicle: 'Sedan (Swift Dzire)',
-    duration: '4 Hours',
-    distance: '18 km',
-    fare: 550,
-    specialInstructions: 'Client meeting. Urgent booking.',
-    badge: 'Fast Trip',
-  },
-]
 
 const RANDOM_NAMES = [
   'Rahul Sharma', 'Ananya Gupta', 'Vikram Singh', 'Deepak Verma',
@@ -136,7 +75,9 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
   const [phone, setPhone] = useState('')
   const [pickup, setPickup] = useState('')
   const [drop, setDrop] = useState('')
-  const [tripType, setTripType] = useState<Booking['type']>('HOURLY')
+  const [startDate, setStartDate] = useState('')
+  const [startTime, setStartTime] = useState('')
+  const [tripType, setTripType] = useState<'HOURLY' | 'OUTSTATION' | 'ONE WAY'>('HOURLY')
   const [vehicleClass, setVehicleClass] = useState('Sedan')
   const [vehicleModel, setVehicleModel] = useState('')
   const [durationValue, setDurationValue] = useState('8')
@@ -222,24 +163,77 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
     }
   }
 
-  // Pre-fill modal with random realistic data
+  // Pre-fill modal with random realistic data matching real bookings
   const handleRandomize = () => {
     const randName = RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)]
     const randPhone = '98' + Math.floor(10000000 + Math.random() * 90000000)
     const randPickup = RANDOM_PICKUPS[Math.floor(Math.random() * RANDOM_PICKUPS.length)]
     const randDrop = RANDOM_DROPS[Math.floor(Math.random() * RANDOM_DROPS.length)]
+
+    const vehicleClasses = ['Sedan', 'SUV', 'Hatchback', 'Luxury']
+    const modelsByClass: Record<string, string[]> = {
+      Sedan: ['Dzire', 'Ciaz', 'Etios', 'Amaze'],
+      SUV: ['Ertiga', 'Carens', 'Innova Crysta', 'Scorpio'],
+      Hatchback: ['WagonR', 'Swift', 'i20', 'Baleno'],
+      Luxury: ['BMW 3 Series', 'Mercedes C-Class', 'Audi A4'],
+    }
+    const chosenClass = vehicleClasses[Math.floor(Math.random() * vehicleClasses.length)]
+    const chosenModel = modelsByClass[chosenClass][Math.floor(Math.random() * modelsByClass[chosenClass].length)]
+
+    const today = new Date()
+    const yyyy = today.getFullYear()
+    const mm = String(today.getMonth() + 1).padStart(2, '0')
+    const dd = String(today.getDate()).padStart(2, '0')
+    const defaultDate = `${yyyy}-${mm}-${dd}`
+    const defaultTime = `${String(today.getHours() + 1).padStart(2, '0')}:00`
+
     setCustomerName(randName)
     setPhone(randPhone)
     setPickup(randPickup)
-    setDrop(randDrop)
+    setVehicleClass(chosenClass)
+    setVehicleModel(chosenModel)
+    setStartDate(defaultDate)
+    setStartTime(defaultTime)
     setSpecialInstructions('Urgent pickup required. AC preferred.')
+
+    if (tripType === 'OUTSTATION') {
+      setDrop('Taj East Gate Road, Agra, UP')
+      setDurationValue(Math.random() > 0.5 ? '2' : '1')
+      setFare(Math.random() > 0.5 ? '3600' : '2400')
+    } else if (tripType === 'ONE WAY') {
+      setDrop(randDrop)
+      setDurationValue(Math.random() > 0.5 ? '45' : '35')
+      setFare(Math.random() > 0.5 ? '750' : '550')
+    } else {
+      setDrop(randDrop)
+      setDurationValue(Math.random() > 0.5 ? '4' : '8')
+      setFare(Math.random() > 0.5 ? '500' : '650')
+    }
+  }
+
+  const handleTripTypeChange = (newType: 'HOURLY' | 'OUTSTATION' | 'ONE WAY') => {
+    setTripType(newType)
+    if (newType === 'HOURLY') {
+      setDurationValue('8')
+      setFare('650')
+    } else if (newType === 'OUTSTATION') {
+      setDurationValue('1')
+      setFare('2400')
+      if (!drop || drop === 'Sector 62, Electronic City, Noida') {
+        setDrop('Taj East Gate Road, Agra, UP')
+      }
+    } else if (newType === 'ONE WAY') {
+      setDurationValue('35')
+      setFare('550')
+      if (!drop || drop === 'Taj East Gate Road, Agra, UP') {
+        setDrop('Sector 62, Electronic City, Noida')
+      }
+    }
   }
 
   const handleOpenCreateModal = () => {
     handleRandomize()
     setTripType('HOURLY')
-    setVehicleClass('Sedan')
-    setVehicleModel('Dzire / Etios')
     setDurationValue('8')
     setFare('650')
     setNotifyDriversOnCreate(true)
@@ -272,44 +266,6 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
     }
   }
 
-  // Deploy an instant preset fake booking
-  const handleDeployPreset = async (preset: typeof QUICK_PRESETS[0]) => {
-    const bookingId = 'SD-' + Math.floor(1000 + Math.random() * 9000)
-    const payload = {
-      id: bookingId,
-      customer_name: preset.customerName,
-      phone: preset.phone,
-      pickup: preset.pickup,
-      drop: preset.drop,
-      date_time: 'Immediate',
-      duration: preset.duration,
-      distance: preset.distance,
-      fare: preset.fare,
-      vehicle: preset.vehicle,
-      special_instructions: preset.specialInstructions,
-      status: 'available',
-      type: preset.tripType,
-      driver_id: null,
-      admin_approved: true,
-      is_fake: true,
-    }
-
-    try {
-      const { error } = await supabase.from('bookings').insert(payload)
-      if (error) throw error
-
-      toast.success(`Test booking #${bookingId} deployed live on Driver App!`)
-      fetchFakeBookings(false)
-      onRefresh?.()
-
-      // Broadcast push notification
-      broadcastPushNotification(bookingId)
-    } catch (err: any) {
-      console.error('Error deploying preset test booking:', err)
-      toast.error('Failed to deploy preset: ' + err.message)
-    }
-  }
-
   // Create custom fake booking submit
   const handleCreateFakeBooking = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -320,23 +276,39 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
 
     setSubmitting(true)
     const bookingId = 'SD-' + Math.floor(1000 + Math.random() * 9000)
+    const formattedDateTime = startDate && startTime
+      ? `${startDate} ${startTime}`
+      : (startDate ? startDate : 'Immediate')
+
+    const formattedDuration = tripType === 'HOURLY'
+      ? `${durationValue || '8'} Hours`
+      : tripType === 'OUTSTATION'
+        ? `${durationValue || '1'} Day${Number(durationValue) > 1 ? 's' : ''}`
+        : 'One Way'
+
+    const formattedDistance = tripType === 'ONE WAY'
+      ? `${durationValue || '35'} km`
+      : tripType === 'OUTSTATION'
+        ? 'Estimated'
+        : 'N/A'
+
     const vehicleString = `${vehicleClass}${vehicleModel ? ` (${vehicleModel})` : ''}`
-    const formattedDuration = tripType === 'HOURLY' ? `${durationValue} Hours` : `${durationValue} Days`
+    const mappedType: Booking['type'] = tripType === 'ONE WAY' ? 'HOURLY' : tripType
 
     const payload = {
       id: bookingId,
       customer_name: customerName,
       phone: phone,
       pickup: pickup,
-      drop: drop || 'Local Destination',
-      date_time: 'Immediate',
+      drop: drop || (tripType === 'OUTSTATION' ? 'Outstation Destination' : 'Local Trip'),
+      date_time: formattedDateTime,
       duration: formattedDuration,
-      distance: tripType === 'OUTSTATION' ? 'Estimated' : 'N/A',
+      distance: formattedDistance,
       fare: Number(fare),
       vehicle: vehicleString,
       special_instructions: specialInstructions || null,
       status: 'available',
-      type: tripType,
+      type: mappedType,
       driver_id: null,
       admin_approved: true,
       is_fake: true,
@@ -476,64 +448,6 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
         </div>
       </div>
 
-      {/* QUICK PRESETS SECTION */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-            <Zap size={14} className="text-amber-400" />
-            1-Click Instant Presets
-          </span>
-          <span className="text-[11px] text-slate-500 font-medium">
-            Click any card to instantly publish to driver app
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {QUICK_PRESETS.map((preset, idx) => (
-            <div
-              key={idx}
-              className="group relative bg-slate-800/50 hover:bg-slate-800/90 border border-slate-700/60 hover:border-amber-500/40 rounded-xl p-3.5 transition-all duration-200 flex flex-col justify-between shadow-xs hover:shadow-md hover:shadow-amber-500/5"
-            >
-              <div>
-                <div className="flex items-center justify-between pb-2 border-b border-slate-700/40">
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20 uppercase tracking-wide">
-                    {preset.badge}
-                  </span>
-                  <span className="text-sm font-extrabold text-emerald-400">
-                    ₹{preset.fare}
-                  </span>
-                </div>
-
-                <div className="mt-2.5 space-y-1">
-                  <h4 className="text-xs font-bold text-white group-hover:text-amber-300 transition-colors">
-                    {preset.name}
-                  </h4>
-                  <p className="text-[11px] text-slate-400 line-clamp-1">
-                    📍 {preset.pickup.split(',')[0]}
-                  </p>
-                  <p className="text-[11px] text-slate-500 line-clamp-1">
-                    🏁 {preset.drop.split(',')[0]}
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-3 pt-2.5 border-t border-slate-700/40 flex items-center justify-between">
-                <span className="text-[10px] text-slate-400 font-medium">
-                  {preset.tripType} • {preset.vehicle.split(' ')[0]}
-                </span>
-                <button
-                  onClick={() => handleDeployPreset(preset)}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-slate-950 font-bold text-[10px] uppercase tracking-wider border border-amber-500/30 hover:border-amber-400 transition-all flex items-center gap-1 cursor-pointer"
-                >
-                  <Send size={11} />
-                  Deploy
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
       {/* METRIC STATS CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-4 flex items-center justify-between">
@@ -637,7 +551,7 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
             </div>
             <h3 className="text-sm font-bold text-white">No Test Bookings Found</h3>
             <p className="text-xs text-slate-400 max-w-sm mt-1 mb-4">
-              Deploy one of the quick presets above or click "Create Test Booking" to test driver engagement!
+              Click &quot;Create Test Booking&quot; to test driver engagement!
             </p>
             <button
               onClick={handleOpenCreateModal}
@@ -822,10 +736,13 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
       {/* CREATE CUSTOM FAKE BOOKING MODAL */}
       {showModal && mounted &&
         createPortal(
-          <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
-            <div className="absolute inset-0" onClick={() => !submitting && setShowModal(false)} />
-
-            <div className="relative my-auto w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl z-10 overflow-hidden animate-in zoom-in-95 duration-200">
+          <div
+            className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && !submitting) setShowModal(false)
+            }}
+          >
+            <div className="bg-slate-900 border border-slate-800 w-full max-w-xl rounded-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col relative my-auto animate-in zoom-in-95 duration-200">
               {/* Header */}
               <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-800/40">
                 <div className="flex items-center gap-2.5">
@@ -833,8 +750,8 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
                     <Sparkles size={16} />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-white tracking-tight">Create Test / Simulated Booking</h3>
-                    <p className="text-[11px] text-slate-400">Shows live on Driver App. Returns "You are late..." on accept.</p>
+                    <h3 className="font-bold text-white text-sm">Create Test / Simulated Booking</h3>
+                    <p className="text-[11px] text-slate-400">Shows live on Driver App. Returns &quot;You are late...&quot; on accept.</p>
                   </div>
                 </div>
 
@@ -851,171 +768,188 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
                   <button
                     type="button"
                     onClick={() => setShowModal(false)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-all cursor-pointer"
+                    className="text-slate-400 hover:text-white p-1 rounded-full cursor-pointer hover:bg-slate-800"
                   >
-                    <X size={18} />
+                    <X size={16} />
                   </button>
                 </div>
               </div>
 
-              {/* Form Content */}
-              <form onSubmit={handleCreateFakeBooking} className="p-5 space-y-4">
-                {/* Trip Type & Vehicle Class */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                      Trip Type
-                    </label>
-                    <select
-                      value={tripType}
-                      onChange={(e) => setTripType(e.target.value as any)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-500"
-                    >
-                      <option value="HOURLY">Hourly Duty</option>
-                      <option value="AIRPORT DROP">Airport Drop</option>
-                      <option value="OUTSTATION">Outstation Trip</option>
-                      <option value="ONE WAY">One Way</option>
-                      <option value="WEEKLY">Weekly</option>
-                      <option value="MONTHLY">Monthly</option>
-                      <option value="CORPORATE">Corporate</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                      Vehicle Class
-                    </label>
-                    <select
-                      value={vehicleClass}
-                      onChange={(e) => setVehicleClass(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-500"
-                    >
-                      <option value="Sedan">Sedan (Dzire / Etios)</option>
-                      <option value="SUV">SUV (Carens / Ertiga)</option>
-                      <option value="Innova">Innova Crysta</option>
-                      <option value="Hatchback">Hatchback (WagonR / i10)</option>
-                      <option value="Luxury">Luxury (BMW / Mercedes)</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Customer Name & Phone */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                      Customer Name *
-                    </label>
+              {/* Form Content (Scrollable) */}
+              <form onSubmit={handleCreateFakeBooking} className="flex-1 overflow-y-auto p-5 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Customer Name */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Customer Name *</label>
                     <input
                       type="text"
                       required
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="e.g. Rahul Sharma"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                      className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                      placeholder="e.g. Aman Gupta"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                      Phone Number *
-                    </label>
+                  {/* Phone */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mobile Number *</label>
                     <input
-                      type="text"
+                      type="tel"
                       required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="e.g. 9810123456"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                      className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                      placeholder="e.g. +91 9898989898"
                     />
                   </div>
-                </div>
 
-                {/* Pickup Location */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                    Pickup Location *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={pickup}
-                    onChange={(e) => setPickup(e.target.value)}
-                    placeholder="e.g. Terminal 3, IGI Airport, New Delhi"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
+                  {/* Trip Type */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Trip Type</label>
+                    <select
+                      value={tripType}
+                      onChange={(e) => handleTripTypeChange(e.target.value as 'HOURLY' | 'OUTSTATION' | 'ONE WAY')}
+                      className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                    >
+                      <option value="HOURLY">Hourly</option>
+                      <option value="OUTSTATION">Outstation</option>
+                      <option value="ONE WAY">One Way</option>
+                    </select>
+                  </div>
 
-                {/* Drop Location */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                    Drop Location
-                  </label>
-                  <input
-                    type="text"
-                    value={drop}
-                    onChange={(e) => setDrop(e.target.value)}
-                    placeholder="e.g. Sector 62, Noida (or leave for Local)"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                  />
-                </div>
+                  {/* Vehicle Class */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Vehicle Category</label>
+                    <select
+                      value={vehicleClass}
+                      onChange={(e) => setVehicleClass(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                    >
+                      <option value="Hatchback">Hatchback</option>
+                      <option value="Sedan">Sedan</option>
+                      <option value="SUV">SUV</option>
+                      <option value="Luxury">Luxury</option>
+                    </select>
+                  </div>
 
-                {/* Fare & Duration */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                      Driver Fare (₹) *
+                  {/* Vehicle Model */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Vehicle Model (Optional)</label>
+                    <input
+                      type="text"
+                      value={vehicleModel}
+                      onChange={(e) => setVehicleModel(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                      placeholder="e.g. Swift, Ciaz, Fortuner"
+                    />
+                  </div>
+
+                  {/* Start Date */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Start Date
                     </label>
+                    <input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  {/* Start Time */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Start Time
+                    </label>
+                    <input
+                      type="time"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  {/* Duration */}
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {tripType === 'HOURLY' ? 'Duration (Hours)' : tripType === 'OUTSTATION' ? 'Duration (Days)' : 'Estimated Distance (KM)'}
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={durationValue}
+                      onChange={(e) => setDurationValue(e.target.value)}
+                      placeholder={tripType === 'HOURLY' ? 'e.g. 8' : tripType === 'OUTSTATION' ? 'e.g. 1' : 'e.g. 35'}
+                      className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  {/* Fare */}
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Fare Amount (₹) *</label>
                     <input
                       type="number"
                       required
                       value={fare}
                       onChange={(e) => setFare(e.target.value)}
-                      placeholder="e.g. 650"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-emerald-400 font-bold placeholder-slate-500 focus:outline-none focus:border-amber-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                      Duration / Duty Time
-                    </label>
-                    <input
-                      type="text"
-                      value={durationValue}
-                      onChange={(e) => setDurationValue(e.target.value)}
-                      placeholder="e.g. 8 Hours or 1 Day"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                      className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                      placeholder="e.g. 950"
                     />
                   </div>
                 </div>
 
+                {/* Pickup Address */}
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Pickup Address *</label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={pickup}
+                    onChange={(e) => setPickup(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500 resize-none"
+                    placeholder="Enter complete pickup location"
+                  />
+                </div>
+
+                {/* Drop Address */}
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Destination Address (Optional)</label>
+                  <textarea
+                    rows={2}
+                    value={drop}
+                    onChange={(e) => setDrop(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500 resize-none"
+                    placeholder={tripType === 'OUTSTATION' ? 'Enter outstation destination (e.g. Agra, Jaipur)' : 'Enter destination (e.g. Sector 62, Noida)'}
+                  />
+                </div>
+
                 {/* Special Instructions */}
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-300 uppercase tracking-wider mb-1">
-                    Special Instructions (Optional)
-                  </label>
-                  <input
-                    type="text"
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Special Instructions / Admin Notes</label>
+                  <textarea
+                    rows={2}
                     value={specialInstructions}
                     onChange={(e) => setSpecialInstructions(e.target.value)}
-                    placeholder="e.g. AC car required, client meeting, immediate departure"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                    className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500 resize-none"
+                    placeholder="Notes for driver, payment details, etc."
                   />
                 </div>
 
                 {/* Push Notification Switch */}
-                <div className="flex items-center gap-3 p-3 rounded-xl bg-slate-800/60 border border-slate-700/60">
+                <div className="flex items-center gap-2.5 py-1">
                   <input
                     id="pushNotifyCheck"
                     type="checkbox"
                     checked={notifyDriversOnCreate}
                     onChange={(e) => setNotifyDriversOnCreate(e.target.checked)}
-                    className="h-4 w-4 rounded text-amber-500 focus:ring-amber-400 bg-slate-900 border-slate-700 cursor-pointer"
+                    className="h-4 w-4 rounded border-slate-800 text-amber-500 bg-slate-950 focus:ring-amber-500/20 cursor-pointer"
                   />
                   <label htmlFor="pushNotifyCheck" className="text-xs text-slate-300 cursor-pointer select-none">
                     <span className="font-bold text-white block">Broadcast Push Notification Immediately</span>
                     <span className="text-[11px] text-slate-400">
-                      Send Firebase push alert & sound to all online drivers right now.
+                      Send Firebase push alert &amp; sound to all online drivers right now.
                     </span>
                   </label>
                 </div>

@@ -230,6 +230,74 @@ export default function DriverApp() {
     }
   }, [info])
 
+  // Helper to ensure FCM push token is generated & synced for this driver on every login / status change
+  const syncDriverFcmToken = async (targetDriverId?: string, isInteractive = false) => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      if (isInteractive) {
+        toast.error('Push notifications are not supported on this browser.')
+      }
+      return null
+    }
+
+    try {
+      if (Notification.permission === 'denied') {
+        if (isInteractive) {
+          toast.error('Notifications are blocked in browser settings. Please allow notifications for partner.scandriver.in')
+        }
+        return null
+      }
+
+      // 1. Request FCM Token (will prompt if permission is 'default', or silently return if 'granted')
+      const { requestForToken } = await import('@/lib/firebase')
+      const token = await requestForToken()
+
+      if (!token) {
+        console.warn('FCM token could not be obtained.')
+        return null
+      }
+
+      // 2. Resolve Driver User ID (auth user id takes precedence to satisfy RLS)
+      let finalDriverId = targetDriverId || info?.id
+      const { data: { user } } = await supabase.auth.getUser()
+      if (user?.id) {
+        finalDriverId = user.id
+      }
+
+      if (!finalDriverId) {
+        console.warn('FCM registration deferred: No active driver ID found.')
+        return null
+      }
+
+      // 3. Upsert token into driver_fcm_tokens
+      const { error } = await supabase
+        .from('driver_fcm_tokens')
+        .upsert(
+          {
+            driver_id: finalDriverId,
+            fcm_token: token,
+          },
+          { onConflict: 'fcm_token' }
+        )
+
+      if (error) {
+        console.warn('FCM token upsert warning:', error)
+      } else {
+        console.log(`[FCM] Token synced successfully for driver ${finalDriverId}:`, token)
+        if (isInteractive) {
+          toast.success('Booking push notifications enabled successfully!')
+        }
+      }
+
+      return token
+    } catch (err) {
+      console.error('Failed to sync driver FCM token:', err)
+      if (isInteractive) {
+        toast.error('Could not activate notifications.')
+      }
+      return null
+    }
+  }
+
   // Register FCM Token for push notifications when authenticated
   useEffect(() => {
     if (!isAuthenticated || !info || !info.id) return
@@ -238,27 +306,9 @@ export default function DriverApp() {
 
     const registerFcm = async () => {
       try {
-        const { data: { user }, error: userError } = await supabase.auth.getUser()
-        if (userError || !user) {
-          console.warn('FCM registration delayed: Supabase session not fully loaded yet.')
-          return
-        }
-
-        // If permission is already granted, refresh/upsert the token
+        // Refresh/upsert token on session load if permission already granted
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-          const { requestForToken } = await import('@/lib/firebase')
-          const token = await requestForToken()
-          if (token) {
-            const { error } = await supabase
-              .from('driver_fcm_tokens')
-              .upsert({
-                driver_id: user.id,
-                fcm_token: token,
-              }, { onConflict: 'fcm_token' })
-
-            if (error) console.warn('FCM upsert warning:', error)
-            else console.log('FCM token registered successfully:', token)
-          }
+          await syncDriverFcmToken(info.id, false)
         }
 
         const { messaging } = await import('@/lib/firebase')
@@ -297,6 +347,8 @@ export default function DriverApp() {
         const result = await dispatch(loginDriver({ phone: normalizedPhone, password }))
         if (loginDriver.fulfilled.match(result)) {
           toast.success(`Welcome back, ${result.payload.fullName}!`)
+          // Automatically request & sync FCM push notification token on login
+          syncDriverFcmToken(result.payload.id, true)
         } else {
           const errMsg = result.payload as string || 'Failed to login'
           toast.error(errMsg)
@@ -327,6 +379,8 @@ export default function DriverApp() {
           const result = await dispatch(verifyDriverOtp({ phone: normalizedPhone, code: otpCode }))
           if (verifyDriverOtp.fulfilled.match(result)) {
             toast.success(`Welcome back, ${result.payload.fullName}!`)
+            // Automatically request & sync FCM push notification token on login
+            syncDriverFcmToken(result.payload.id, true)
           } else {
             const errMsg = result.payload as string || 'Failed to verify OTP'
             toast.error(errMsg)
@@ -408,40 +462,7 @@ export default function DriverApp() {
   }
 
   const handleRequestNotificationPermission = async (showToast = true) => {
-    try {
-      if (typeof window === 'undefined' || !('Notification' in window)) {
-        if (showToast) toast.error('Push notifications are not supported on this browser.')
-        return
-      }
-
-      const { requestForToken } = await import('@/lib/firebase')
-      const token = await requestForToken()
-      if (token) {
-        const { data: { user } } = await supabase.auth.getUser()
-        const targetId = user?.id || info?.id
-        if (targetId) {
-          const { error } = await supabase
-            .from('driver_fcm_tokens')
-            .upsert({
-              driver_id: targetId,
-              fcm_token: token,
-            }, { onConflict: 'fcm_token' })
-
-          if (!error) {
-            console.log('FCM token registered:', token)
-            if (showToast) toast.success('Booking notifications enabled successfully!')
-            return
-          }
-        }
-      }
-
-      if (Notification.permission === 'denied' && showToast) {
-        toast.error('Notifications are blocked in browser settings. Please allow them for partner.scandriver.in')
-      }
-    } catch (err) {
-      console.error('Failed to request notification permission:', err)
-      if (showToast) toast.error('Could not activate notifications.')
-    }
+    await syncDriverFcmToken(info?.id, showToast)
   }
 
   const handleToggleOnline = async () => {
@@ -500,10 +521,8 @@ export default function DriverApp() {
       if (online) {
         toast.success('You are now ONLINE. Searching for bookings...')
         dispatch(fetchBookings())
-        // Prompt for notification permission during this user interaction if not granted yet
-        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-          handleRequestNotificationPermission(false)
-        }
+        // Ensure push notification token is up-to-date and synced
+        syncDriverFcmToken(info?.id, false)
       } else {
         toast.info('You are now OFFLINE.')
       }
@@ -711,6 +730,22 @@ export default function DriverApp() {
   }
 
   const handleLogout = () => {
+    const currentId = info?.id
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted' && currentId) {
+      import('@/lib/firebase').then(({ requestForToken }) => {
+        requestForToken().then((token) => {
+          if (token) {
+            supabase
+              .from('driver_fcm_tokens')
+              .delete()
+              .eq('fcm_token', token)
+              .eq('driver_id', currentId)
+              .then(() => console.log('Cleaned up FCM token on logout'))
+              .catch((err) => console.warn('Could not delete FCM token on logout:', err))
+          }
+        }).catch(() => {})
+      }).catch(() => {})
+    }
     dispatch(logoutDriver())
     toast.info('Logged out successfully.')
     setActiveTab('home')

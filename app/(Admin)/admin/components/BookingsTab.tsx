@@ -12,14 +12,18 @@ import BookingTimelineModal from './BookingTimelineModal'
 import { getMonthlyDutyHours, formatBookingDateTime } from '@/lib/utils'
 
 export const renderBookingTypeBadge = (type?: string, duration?: string | null) => {
+  const isOneWay = duration?.toLowerCase().includes('one way') || type === 'ONE WAY'
   const isMonthly = type === 'MONTHLY'
-  const isHourly = type === 'HOURLY'
+  const isHourly = type === 'HOURLY' && !isOneWay
   const dutyHours = isMonthly ? getMonthlyDutyHours(duration) : null
 
   let badgeClass = 'bg-slate-800 text-slate-300 border-slate-700'
   let label = type || 'N/A'
 
-  if (isMonthly) {
+  if (isOneWay) {
+    badgeClass = 'bg-amber-500/15 text-amber-400 border-amber-500/30 shadow-xs shadow-amber-500/10'
+    label = type === 'OUTSTATION' ? 'OUTSTATION ONE WAY' : '➡️ ONE WAY'
+  } else if (isMonthly) {
     badgeClass = 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 shadow-xs shadow-emerald-500/10'
     label = '📅 MONTHLY'
   } else if (isHourly) {
