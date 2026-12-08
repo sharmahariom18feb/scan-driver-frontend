@@ -62,6 +62,8 @@ create table if not exists public.bookings (
   fare numeric not null,
   vehicle text not null,
   special_instructions text,
+  comments text,
+  spoc text,
   status text not null check (status in ('available', 'accepted', 'passed', 'completed')) default 'available',
   type text not null check (type in ('HOURLY', 'WEEKLY', 'MONTHLY', 'OUTSTATION', 'CORPORATE', 'AIRPORT DROP', 'EVENT')),
   driver_id uuid references public.users(id) on delete set null,
@@ -692,6 +694,10 @@ create trigger trg_log_booking_status_change
   after insert or update on public.bookings
   for each row
   execute function public.log_booking_status_change();
+
+-- Add comments and spoc columns to bookings table
+alter table if exists public.bookings add column if not exists comments text;
+alter table if exists public.bookings add column if not exists spoc text;
 
 
 

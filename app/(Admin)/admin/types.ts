@@ -67,6 +67,8 @@ export interface Booking {
   fare: number
   vehicle: string
   special_instructions: string | null
+  comments?: string | null
+  spoc?: string | null
   status: 'available' | 'accepted' | 'passed' | 'completed'
   type: 'HOURLY' | 'WEEKLY' | 'MONTHLY' | 'OUTSTATION' | 'CORPORATE' | 'AIRPORT DROP' | 'EVENT' | 'ONE WAY'
   driver_id: string | null

@@ -13,6 +13,9 @@ interface DashboardTabProps {
   autoApprovalEnabled?: boolean
   onToggleAutoApproval?: () => void
   updatingAutoApproval?: boolean
+  unreadApplicationBookingIds?: string[]
+  unreadApplicationCount?: number
+  onReviewBooking?: (bookingId: string) => void
 }
 
 export default function DashboardTab({
@@ -23,6 +26,9 @@ export default function DashboardTab({
   autoApprovalEnabled = false,
   onToggleAutoApproval,
   updatingAutoApproval = false,
+  unreadApplicationBookingIds = [],
+  unreadApplicationCount = 0,
+  onReviewBooking,
 }: DashboardTabProps) {
   // Helpers
   const formatTime = (timeStr: string) => {
@@ -141,6 +147,40 @@ export default function DashboardTab({
         </div>
       </div>
 
+      {/* New Monthly Booking Applications Alert Banner */}
+      {unreadApplicationCount > 0 && (
+        <div className="bg-rose-950/60 border border-rose-500/50 rounded-2xl p-4 flex items-center justify-between gap-4 shadow-lg shadow-rose-950/30">
+          <div className="flex items-center gap-3">
+            <div className="relative h-10 w-10 bg-rose-500/20 border border-rose-500/30 rounded-xl flex items-center justify-center text-rose-400 shrink-0">
+              <Users size={20} className="text-rose-400" />
+              <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-rose-500 animate-ping" />
+              <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-rose-500" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-rose-300 flex items-center gap-2">
+                <span>{unreadApplicationCount} New Monthly Booking {unreadApplicationCount === 1 ? 'Application' : 'Applications'}</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9px] font-extrabold uppercase">NEW</span>
+              </p>
+              <p className="text-[11px] text-slate-200 mt-0.5">
+                Drivers have applied to {unreadApplicationBookingIds.length} monthly {unreadApplicationBookingIds.length === 1 ? 'booking' : 'bookings'}. Review applicants now.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              if (unreadApplicationBookingIds[0] && onReviewBooking) {
+                onReviewBooking(unreadApplicationBookingIds[0])
+              } else {
+                onTabChange('bookings')
+              }
+            }}
+            className="flex items-center gap-1.5 text-xs font-extrabold px-3.5 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white shadow-sm shadow-rose-500/30 shrink-0 cursor-pointer transition-all"
+          >
+            Review Applicants <ArrowRight size={14} />
+          </button>
+        </div>
+      )}
+
       {/* Pending Approval Warning */}
       {stats.pendingDriversCount > 0 && (
         <div className="bg-amber-950/60 border border-amber-800 rounded-2xl p-4 flex items-center justify-between gap-4 shadow-lg">
@@ -204,11 +244,29 @@ export default function DashboardTab({
             {recentBookings.length === 0 ? (
               <p className="text-xs text-slate-400 py-6 text-center italic">No bookings recorded yet.</p>
             ) : (
-              recentBookings.slice(0, 5).map((b) => (
-                <div key={b.id} className="py-3 flex justify-between items-center gap-4 first:pt-0 last:pb-0">
+              recentBookings.slice(0, 5).map((b) => {
+                const hasNewApp = unreadApplicationBookingIds.includes(b.id)
+                return (
+                <div
+                  key={b.id}
+                  onClick={() => {
+                    if (hasNewApp && onReviewBooking) onReviewBooking(b.id)
+                  }}
+                  className={`py-3 flex justify-between items-center gap-4 first:pt-0 last:pb-0 transition-colors ${
+                    hasNewApp ? 'bg-rose-950/20 -mx-2 px-2 rounded-xl border border-rose-500/30 cursor-pointer' : ''
+                  }`}
+                >
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {hasNewApp && (
+                        <span className="inline-flex h-2 w-2 rounded-full bg-rose-500 animate-pulse shrink-0" title="New applicant received" />
+                      )}
                       <span className="text-xs font-extrabold text-white">{b.id}</span>
+                      {hasNewApp && (
+                        <span className="text-[8px] font-extrabold px-1.5 py-0.5 rounded-full bg-rose-500 text-white uppercase tracking-wider">
+                          NEW APP
+                        </span>
+                      )}
                       {renderBookingTypeBadge(b.type, b.duration)}
                     </div>
                     <p className="text-xs text-slate-200 font-semibold">{b.customer_name} • {b.vehicle}</p>
@@ -232,7 +290,8 @@ export default function DashboardTab({
                     </span>
                   </div>
                 </div>
-              ))
+                )
+              })
             )}
           </div>
         </div>

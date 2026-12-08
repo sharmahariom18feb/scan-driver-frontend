@@ -67,51 +67,21 @@ export default function AuthScreen({
   error,
 }: AuthScreenProps) {
   return (
-    <div className="flex-1 flex flex-col justify-center px-6 py-12 bg-card relative">
+    <div className="flex-1 flex flex-col justify-center px-6 py-10 bg-card relative">
       {/* Decorative elements */}
       <div className="absolute top-0 right-0 w-48 h-48 bg-primary/5 rounded-full blur-3xl" />
       <div className="absolute bottom-0 left-0 w-48 h-48 bg-primary/5 rounded-full blur-3xl" />
 
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="flex justify-center mb-4">
+        <div className="flex justify-center mb-2">
           <div className="w-46 flex items-center justify-center">
             <Image src={logoSd} alt="ScanDriver Logo" width={200} className="object-contain" priority />
           </div>
         </div>
-        <h2 className="text-4xl font-bold tracking-tight text-foreground font-sans">
-          ScanDriver Partner
-        </h2>
-        <p className="mt-2 text-base text-text-muted">
-          Your Driver One Scan Away – Driver Terminal
-        </p>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
+      <div className="mt-2 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-background/40 backdrop-blur-md py-8 px-6 shadow-xl border border-border/20 rounded-xl">
-          {/* Login / Signup Selector */}
-          <div className="flex rounded-lg bg-surface2 p-1 mb-6 border border-border/10">
-            <button
-              onClick={() => setIsLoginMode(true)}
-              className={cn(
-                'flex-1 text-center py-2 text-sm font-semibold rounded-md transition-all duration-300',
-                isLoginMode ? 'bg-primary text-black' : 'text-text-muted hover:text-foreground'
-              )}
-            >
-              LOGIN
-            </button>
-            {/*
-            <button
-              onClick={() => setIsLoginMode(false)}
-              className={cn(
-                'flex-1 text-center py-2 text-sm font-semibold rounded-md transition-all duration-300',
-                !isLoginMode ? 'bg-primary text-black' : 'text-text-muted hover:text-foreground'
-              )}
-            >
-              SIGNUP
-            </button>
-            */}
-          </div>
-
           {/* Login Method Sub-selector */}
           {isLoginMode && (
             <div className="flex justify-center gap-6 mb-6 border-b border-border/10 pb-3">

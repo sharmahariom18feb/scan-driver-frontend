@@ -935,6 +935,21 @@ export const applyForMonthlyBooking = createAsyncThunk(
         throw error
       }
 
+      // Notify Admin (SMS/WhatsApp if configured) about the new monthly booking applicant
+      if (typeof window !== 'undefined') {
+        fetch('/api/notify-admin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            event_type: 'monthly_application',
+            booking_id: bookingId,
+            driver_id: session.user.id,
+          }),
+        }).catch((notifyErr) => {
+          console.warn('Admin notification trigger warning (non-blocking):', notifyErr)
+        })
+      }
+
       return bookingId
     } catch (err: any) {
       console.error('applyForMonthlyBooking error:', err)

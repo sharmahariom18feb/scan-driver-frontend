@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { Plus, Search, Calendar, MapPin, Phone, Car, DollarSign, User, AlertCircle, X, ChevronDown, Check, Zap, ExternalLink, FileSpreadsheet, Users, UserPlus, Trash2, Clock } from 'lucide-react'
+import { Plus, Search, Calendar, MapPin, Phone, Car, DollarSign, User, AlertCircle, X, ChevronDown, Check, Zap, ExternalLink, FileSpreadsheet, Users, UserPlus, Trash2, Clock, BellRing, MessageSquare, Pencil } from 'lucide-react'
 import { supabase } from '@/lib/supabaseClient'
 import { toast } from 'sonner'
 import { Booking, Driver, BookingApplication } from '../types'
@@ -63,6 +63,11 @@ interface BookingsTabProps {
   onToggleAutoApproval?: () => void
   updatingAutoApproval?: boolean
   mode?: 'active' | 'history'
+  readApplicationIds?: string[]
+  onMarkApplicationsRead?: (applicationIds: string[]) => void
+  requestedReviewBookingId?: string | null
+  onClearRequestedReviewBooking?: () => void
+  applicationsRefreshKey?: number
 }
 
 export default function BookingsTab({
@@ -71,6 +76,11 @@ export default function BookingsTab({
   onToggleAutoApproval,
   updatingAutoApproval = false,
   mode = 'active',
+  readApplicationIds = [],
+  onMarkApplicationsRead,
+  requestedReviewBookingId = null,
+  onClearRequestedReviewBooking,
+  applicationsRefreshKey = 0,
 }: BookingsTabProps) {
   // Search & Filter State
   const [searchTerm, setSearchTerm] = useState('')
@@ -118,7 +128,14 @@ export default function BookingsTab({
   const [monthlyDailyHours, setMonthlyDailyHours] = useState('8')
   const [fare, setFare] = useState('')
   const [specialInstructions, setSpecialInstructions] = useState('')
+  const [bookingComments, setBookingComments] = useState('')
+  const [bookingSpoc, setBookingSpoc] = useState('')
   const [adminApproved, setAdminApproved] = useState(false)
+
+  // Booking Comments & SPOC metadata state (persisted via system_settings booking_meta:<id>)
+  const [bookingMetaMap, setBookingMetaMap] = useState<Record<string, { comments?: string; spoc?: string }>>({})
+  const [inlineEdit, setInlineEdit] = useState<{ bookingId: string; field: 'comments' | 'spoc'; value: string } | null>(null)
+  const [savingInlineMeta, setSavingInlineMeta] = useState(false)
   const [creating, setCreating] = useState(false)
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null)
   const [distance, setDistance] = useState('N/A')
@@ -193,6 +210,98 @@ export default function BookingsTab({
     }
   }
 
+  // Fetch booking-specific Comments & SPOC metadata from system_settings
+  const fetchBookingMetaForIds = async (bookingIds: string[]) => {
+    if (!bookingIds || bookingIds.length === 0) return
+    try {
+      const keys = bookingIds.map((id) => `booking_meta:${id}`)
+      const { data, error } = await supabase
+        .from('system_settings')
+        .select('key, value')
+        .in('key', keys)
+
+      if (error || !data) return
+      const nextEntries: Record<string, { comments?: string; spoc?: string }> = {}
+      data.forEach((row: { key: string; value: string }) => {
+        const id = row.key.replace(/^booking_meta:/, '')
+        try {
+          const parsed = JSON.parse(row.value)
+          if (parsed && typeof parsed === 'object') {
+            nextEntries[id] = {
+              comments: typeof parsed.comments === 'string' ? parsed.comments : '',
+              spoc: typeof parsed.spoc === 'string' ? parsed.spoc : '',
+            }
+          }
+        } catch {}
+      })
+      setBookingMetaMap((prev) => ({ ...prev, ...nextEntries }))
+    } catch (err) {
+      console.warn('Error fetching booking comments/spoc meta:', err)
+    }
+  }
+
+  const saveBookingMeta = async (
+    bookingId: string,
+    patch: { comments?: string; spoc?: string }
+  ) => {
+    const existing = bookingMetaMap[bookingId] || {}
+    const merged = {
+      comments: patch.comments !== undefined ? patch.comments.trim() : (existing.comments || ''),
+      spoc: patch.spoc !== undefined ? patch.spoc.trim() : (existing.spoc || ''),
+    }
+    setBookingMetaMap((prev) => ({ ...prev, [bookingId]: merged }))
+    const { error } = await supabase
+      .from('system_settings')
+      .upsert(
+        {
+          key: `booking_meta:${bookingId}`,
+          value: JSON.stringify(merged),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      )
+    if (error) throw error
+    return merged
+  }
+
+  const handleSaveInlineMeta = async () => {
+    if (!inlineEdit) return
+    setSavingInlineMeta(true)
+    try {
+      await saveBookingMeta(
+        inlineEdit.bookingId,
+        inlineEdit.field === 'comments'
+          ? { comments: inlineEdit.value }
+          : { spoc: inlineEdit.value }
+      )
+      toast.success(
+        inlineEdit.field === 'comments'
+          ? `Comments updated for ${inlineEdit.bookingId}`
+          : `SPOC updated for ${inlineEdit.bookingId}`
+      )
+      setInlineEdit(null)
+    } catch (err: any) {
+      console.error('Error saving inline booking meta:', err)
+      toast.error(err.message || 'Failed to save changes')
+    } finally {
+      setSavingInlineMeta(false)
+    }
+  }
+
+  const spocSuggestions = Array.from(
+    new Set(
+      [
+        ...drivers.map((d) => {
+          const prof = Array.isArray(d.driver_profiles) ? d.driver_profiles[0] : d.driver_profiles
+          return d.managed_by || prof?.managed_by || ''
+        }),
+        ...Object.values(bookingMetaMap).map((m) => m.spoc || ''),
+      ]
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  ).sort()
+
   // Fetch paginated, filtered bookings
   const fetchBookingsLocal = async () => {
     setLoading(true)
@@ -256,8 +365,10 @@ export default function BookingsTab({
 
       if (error) throw error
 
-      setBookings((data || []) as Booking[])
+      const loadedBookings = (data || []) as Booking[]
+      setBookings(loadedBookings)
       setTotalCount(count || 0)
+      fetchBookingMetaForIds(loadedBookings.map((b) => b.id))
     } catch (err: any) {
       console.error('Error fetching bookings:', err)
       toast.error('Failed to load bookings from database.')
@@ -271,6 +382,60 @@ export default function BookingsTab({
     fetchAllDrivers()
     fetchApplications()
   }, [])
+
+  // Sync applications whenever AdminDashboard signals a new application update
+  useEffect(() => {
+    if (applicationsRefreshKey > 0) {
+      fetchApplications()
+    }
+  }, [applicationsRefreshKey])
+
+  // Open Monthly Booking Applications modal when jumped to from Notification Popup or Overview
+  useEffect(() => {
+    if (!requestedReviewBookingId) return
+    let cancelled = false
+
+    const openRequestedBooking = async () => {
+      await fetchApplications()
+      const existing = bookings.find((b) => b.id === requestedReviewBookingId)
+      if (existing) {
+        if (!cancelled) {
+          setReviewingMonthlyBooking(existing)
+          onClearRequestedReviewBooking?.()
+        }
+        return
+      }
+      try {
+        const { data } = await supabase
+          .from('bookings')
+          .select('*')
+          .eq('id', requestedReviewBookingId)
+          .maybeSingle()
+        if (!cancelled && data) {
+          setReviewingMonthlyBooking(data as Booking)
+        }
+      } catch (err) {
+        console.warn('Could not load requested monthly booking:', err)
+      } finally {
+        if (!cancelled) onClearRequestedReviewBooking?.()
+      }
+    }
+
+    openRequestedBooking()
+    return () => {
+      cancelled = true
+    }
+  }, [requestedReviewBookingId])
+
+  const getUnreadAppsForBooking = (b: Booking) => {
+    if (b.type !== 'MONTHLY') return []
+    if (b.driver_id || b.status === 'completed' || b.trip_status === 'cancelled' || b.trip_status === 'cancelled_by_driver') {
+      return []
+    }
+    return applications.filter(
+      (a) => a.booking_id === b.id && a.status === 'pending' && !readApplicationIds.includes(a.id)
+    )
+  }
 
   // Lock body scroll and listen for Escape key when any modal is open
   useEffect(() => {
@@ -419,6 +584,13 @@ export default function BookingsTab({
       const { error } = await supabase.from('bookings').insert(payload)
       if (error) throw error
 
+      if (bookingComments.trim() || bookingSpoc.trim()) {
+        await saveBookingMeta(bookingId, {
+          comments: bookingComments,
+          spoc: bookingSpoc,
+        }).catch((metaErr) => console.warn('Meta save warning:', metaErr))
+      }
+
       toast.success(`Booking ${bookingId} created successfully!`)
       setShowCreateModal(false)
 
@@ -472,6 +644,8 @@ export default function BookingsTab({
       setVehicleModel('')
       setFare('')
       setSpecialInstructions('')
+      setBookingComments('')
+      setBookingSpoc('')
       setAdminApproved(false)
 
       refreshAll()
@@ -498,6 +672,8 @@ export default function BookingsTab({
     setMonthlyDailyHours('8')
     setFare('')
     setSpecialInstructions('')
+    setBookingComments('')
+    setBookingSpoc('')
     setAdminApproved(false)
     setDistance('N/A')
     setStatus('available')
@@ -515,6 +691,8 @@ export default function BookingsTab({
     setDrop(b.drop || '')
     setFare(b.fare ? b.fare.toString() : '')
     setSpecialInstructions(b.special_instructions || '')
+    setBookingComments(bookingMetaMap[b.id]?.comments ?? b.comments ?? '')
+    setBookingSpoc(bookingMetaMap[b.id]?.spoc ?? b.spoc ?? '')
     setAdminApproved(b.admin_approved || false)
     setTripType(b.type || 'HOURLY')
     setDistance(b.distance || 'N/A')
@@ -635,6 +813,11 @@ export default function BookingsTab({
 
       if (error) throw error
 
+      await saveBookingMeta(editingBooking.id, {
+        comments: bookingComments,
+        spoc: bookingSpoc,
+      }).catch((metaErr) => console.warn('Meta update warning:', metaErr))
+
       toast.success(`Booking ${editingBooking.id} updated successfully!`)
       handleCloseModal()
       refreshAll()
@@ -744,6 +927,12 @@ export default function BookingsTab({
       })
 
       toast.success(`Application accepted! Monthly booking #${reviewingMonthlyBooking.id} assigned to ${driverName}.`)
+      const relatedAppIds = applications
+        .filter((a) => a.booking_id === reviewingMonthlyBooking.id)
+        .map((a) => a.id)
+      if (relatedAppIds.length > 0) {
+        onMarkApplicationsRead?.(relatedAppIds)
+      }
       setReviewingMonthlyBooking(null)
       refreshAll()
     } catch (err: any) {
@@ -830,6 +1019,7 @@ export default function BookingsTab({
       }
 
       toast.success(`${driverName} removed from applicant list.`)
+      onMarkApplicationsRead?.([app.id])
       await fetchApplications()
     } catch (err: any) {
       console.error('Error removing applicant:', err)
@@ -837,6 +1027,7 @@ export default function BookingsTab({
         const { error: directErr } = await supabase.from('booking_applications').delete().eq('id', app.id)
         if (!directErr) {
           toast.success(`${driverName} removed from applicant list.`)
+          onMarkApplicationsRead?.([app.id])
           await fetchApplications()
           return
         }
@@ -1054,8 +1245,34 @@ export default function BookingsTab({
         return
       }
 
+      // Fetch booking comments & SPOC metadata for exported rows
+      const exportMetaMap: Record<string, { comments?: string; spoc?: string }> = { ...bookingMetaMap }
+      try {
+        const { data: metaData } = await supabase
+          .from('system_settings')
+          .select('key, value')
+          .like('key', 'booking_meta:%')
+        if (metaData) {
+          metaData.forEach((row: { key: string; value: string }) => {
+            const id = row.key.replace(/^booking_meta:/, '')
+            try {
+              const parsed = JSON.parse(row.value)
+              if (parsed && typeof parsed === 'object') {
+                exportMetaMap[id] = {
+                  comments: typeof parsed.comments === 'string' ? parsed.comments : '',
+                  spoc: typeof parsed.spoc === 'string' ? parsed.spoc : '',
+                }
+              }
+            } catch {}
+          })
+        }
+      } catch {}
+
       const minimalData = data.map((b: Booking) => {
         const assignedDriver = drivers.find((d) => d.id === b.driver_id)
+        const meta = exportMetaMap[b.id] || {}
+        const resolvedComments = meta.comments || b.comments || b.special_instructions || 'N/A'
+        const resolvedSpoc = meta.spoc || b.spoc || assignedDriver?.managed_by || 'Not Assigned'
 
         let statusLabel = 'Completed'
         if (b.trip_status === 'cancelled_by_driver') {
@@ -1091,6 +1308,9 @@ export default function BookingsTab({
           'Driver Name': assignedDriver?.full_name || (b.driver_id ? 'Driver Assigned' : 'Unassigned'),
           'Driver ID': assignedDriver?.unique_id || 'N/A',
           'Driver Phone': assignedDriver?.phone || 'N/A',
+          'Comments': resolvedComments,
+          'Special Instructions': b.special_instructions || 'N/A',
+          'SPOC': resolvedSpoc,
           'Booked At': b.created_at ? new Date(b.created_at).toLocaleDateString('en-IN') : 'N/A',
         }
       })
@@ -1118,6 +1338,9 @@ export default function BookingsTab({
         { wch: 22 }, // Driver Name
         { wch: 14 }, // Driver ID
         { wch: 16 }, // Driver Phone
+        { wch: 30 }, // Comments
+        { wch: 28 }, // Special Instructions
+        { wch: 20 }, // SPOC
         { wch: 14 }, // Booked At
       ]
 
@@ -1140,6 +1363,11 @@ export default function BookingsTab({
 
   return (
     <div className="space-y-6 animate-in fade-in-50 duration-300">
+      <datalist id="booking-spoc-suggestions">
+        {spocSuggestions.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-white">
@@ -1206,6 +1434,51 @@ export default function BookingsTab({
           </button>
         )}
       </div> */}
+
+      {/* New Monthly Booking Applications Banner */}
+      {mode === 'active' && (() => {
+        const bookingsWithUnread = bookings.filter((b) => getUnreadAppsForBooking(b).length > 0)
+        const totalUnreadOnPage = bookingsWithUnread.reduce((sum, b) => sum + getUnreadAppsForBooking(b).length, 0)
+        if (bookingsWithUnread.length === 0) return null
+        return (
+          <div className="px-4 py-3 rounded-2xl bg-rose-950/40 border border-rose-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs shadow-md shadow-rose-950/20">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="relative flex h-2.5 w-2.5 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500" />
+              </span>
+              <span className="font-extrabold text-rose-200">
+                {totalUnreadOnPage} New Monthly {totalUnreadOnPage === 1 ? 'Application' : 'Applications'} Received:
+              </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {bookingsWithUnread.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setReviewingMonthlyBooking(b)}
+                    className="px-2 py-0.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/40 text-rose-200 font-extrabold text-[10px] cursor-pointer transition-colors"
+                  >
+                    #{b.id} ({getUnreadAppsForBooking(b).length})
+                  </button>
+                ))}
+              </div>
+            </div>
+            {onMarkApplicationsRead && (
+              <button
+                type="button"
+                onClick={() => {
+                  const ids = bookingsWithUnread.flatMap((b) => getUnreadAppsForBooking(b).map((a) => a.id))
+                  onMarkApplicationsRead(ids)
+                }}
+                className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/40 text-[10px] font-extrabold uppercase tracking-wide transition-all cursor-pointer shrink-0 flex items-center gap-1 self-start sm:self-auto"
+              >
+                <Check size={12} />
+                <span>Mark All Read</span>
+              </button>
+            )}
+          </div>
+        )
+      })()}
 
       {/* Filters bar */}
 
@@ -1333,13 +1606,15 @@ export default function BookingsTab({
                 <th className="py-4 px-5">Details</th>
                 <th className="py-4 px-5">Locations</th>
                 <th className="py-4 px-5">Driver</th>
+                <th className="py-4 px-5">Comments</th>
+                <th className="py-4 px-5">SPOC</th>
                 <th className="py-4 px-5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 text-slate-200">
               {filteredBookings.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-xs text-slate-400 italic">
+                  <td colSpan={8} className="py-12 text-center text-xs text-slate-400 italic">
                     No bookings found matching filters.
                   </td>
                 </tr>
@@ -1348,11 +1623,15 @@ export default function BookingsTab({
                   const assignedDriver = drivers.find((d) => d.id === b.driver_id)
                   const isMonthly = b.type === 'MONTHLY'
                   const isHourly = b.type === 'HOURLY'
+                  const unreadApps = getUnreadAppsForBooking(b)
+                  const hasUnreadApps = unreadApps.length > 0
                   return (
                     <tr
                       key={b.id}
                       className={`transition-all text-xs ${
-                        isMonthly
+                        hasUnreadApps
+                          ? 'bg-rose-950/30 hover:bg-rose-950/45 border-l-4 border-l-rose-500 ring-1 ring-inset ring-rose-500/35'
+                          : isMonthly
                           ? 'bg-emerald-950/[0.12] hover:bg-emerald-950/25 border-l-2 border-l-emerald-500'
                           : isHourly
                           ? 'hover:bg-slate-800/30 border-l-2 border-l-amber-500/50'
@@ -1362,8 +1641,22 @@ export default function BookingsTab({
                       {/* ID / Type */}
                       <td className="py-4 px-5">
                         <div className="space-y-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {hasUnreadApps && (
+                              <span
+                                className="relative flex h-2.5 w-2.5 shrink-0"
+                                title={`${unreadApps.length} new monthly application(s) received`}
+                              >
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500" />
+                              </span>
+                            )}
                             <p className="font-extrabold text-white">{b.id}</p>
+                            {hasUnreadApps && (
+                              <span className="inline-flex items-center gap-1 text-[8px] font-extrabold px-1.5 py-0.5 rounded-full bg-rose-500 text-white uppercase tracking-wider shadow-sm shadow-rose-500/40">
+                                {unreadApps.length} NEW {unreadApps.length === 1 ? 'APP' : 'APPS'}
+                              </span>
+                            )}
                             {!b.admin_approved && (
                               <span className="inline-block text-[8px] font-extrabold px-1.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-amber-400 uppercase tracking-wider">
                                 PENDING
@@ -1456,27 +1749,237 @@ export default function BookingsTab({
                           </button>
                         )}
                         {isMonthly && (
-                          <div className="mt-1.5">
+                          <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
                             {(() => {
                               const bookingApps = applications.filter((a) => a.booking_id === b.id)
                               return (
-                                <button
-                                  type="button"
-                                  onClick={() => setReviewingMonthlyBooking(b)}
-                                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[9px] font-extrabold border transition-all cursor-pointer ${
-                                    bookingApps.length > 0
-                                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30 shadow-xs'
-                                      : 'bg-slate-800/80 text-slate-400 border-slate-700 hover:bg-slate-800'
-                                  }`}
-                                  title="View driver applications for this monthly booking"
-                                >
-                                  <Users size={11} className={bookingApps.length > 0 ? "text-emerald-400" : "text-slate-500"} />
-                                  <span>{bookingApps.length} {bookingApps.length === 1 ? 'Applicant' : 'Applicants'}</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setReviewingMonthlyBooking(b)}
+                                    className={`relative inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[9px] font-extrabold border transition-all cursor-pointer ${
+                                      hasUnreadApps
+                                        ? 'bg-rose-500/20 text-rose-200 border-rose-500/60 hover:bg-rose-500/30 shadow-sm shadow-rose-500/20'
+                                        : bookingApps.length > 0
+                                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/30 shadow-xs'
+                                        : 'bg-slate-800/80 text-slate-400 border-slate-700 hover:bg-slate-800'
+                                    }`}
+                                    title="View driver applications for this monthly booking"
+                                  >
+                                    {hasUnreadApps && (
+                                      <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500 border border-slate-900" />
+                                      </span>
+                                    )}
+                                    <Users size={11} className={hasUnreadApps ? "text-rose-400" : bookingApps.length > 0 ? "text-emerald-400" : "text-slate-500"} />
+                                    <span>{bookingApps.length} {bookingApps.length === 1 ? 'Applicant' : 'Applicants'}</span>
+                                  </button>
+                                  {hasUnreadApps && onMarkApplicationsRead && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        onMarkApplicationsRead(unreadApps.map((a) => a.id))
+                                      }}
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-rose-500/15 hover:bg-rose-500 text-rose-300 hover:text-white border border-rose-500/30 text-[8px] font-extrabold uppercase transition-all cursor-pointer"
+                                      title="Mark new applicant notification as read"
+                                    >
+                                      <Check size={9} /> Read
+                                    </button>
+                                  )}
+                                </>
                               )
                             })()}
                           </div>
                         )}
+                      </td>
+
+                      {/* Comments */}
+                      <td className="py-4 px-5 max-w-[220px] min-w-[165px]">
+                        {(() => {
+                          const meta = bookingMetaMap[b.id] || {}
+                          const adminComment = meta.comments || b.comments || ''
+                          const custNotes = b.special_instructions || ''
+                          const isEditingThis =
+                            inlineEdit?.bookingId === b.id && inlineEdit.field === 'comments'
+
+                          if (isEditingThis) {
+                            return (
+                              <div className="space-y-1.5">
+                                <textarea
+                                  rows={2}
+                                  autoFocus
+                                  value={inlineEdit.value}
+                                  onChange={(e) =>
+                                    setInlineEdit({ ...inlineEdit, value: e.target.value })
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                                      e.preventDefault()
+                                      handleSaveInlineMeta()
+                                    } else if (e.key === 'Escape') {
+                                      setInlineEdit(null)
+                                    }
+                                  }}
+                                  placeholder="Enter admin comments..."
+                                  className="w-full px-2 py-1.5 text-[11px] bg-slate-950 border border-amber-500/60 rounded-lg text-white focus:outline-none resize-none"
+                                />
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={savingInlineMeta}
+                                    onClick={handleSaveInlineMeta}
+                                    className="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-[9px] font-extrabold uppercase cursor-pointer disabled:opacity-50"
+                                  >
+                                    {savingInlineMeta ? 'Saving...' : 'Save'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setInlineEdit(null)}
+                                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[9px] font-bold uppercase cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          }
+
+                          return (
+                            <div className="space-y-1 group">
+                              {adminComment ? (
+                                <p
+                                  className="text-[11px] text-slate-100 font-medium whitespace-pre-wrap break-words line-clamp-3"
+                                  title={adminComment}
+                                >
+                                  {adminComment}
+                                </p>
+                              ) : null}
+                              {custNotes ? (
+                                <p
+                                  className="text-[10px] text-slate-400 italic break-words line-clamp-2"
+                                  title={custNotes}
+                                >
+                                  {adminComment ? `Note: ${custNotes}` : custNotes}
+                                </p>
+                              ) : null}
+                              {!adminComment && !custNotes && (
+                                <span className="text-[10px] text-slate-500 italic block">No comments</span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setInlineEdit({
+                                    bookingId: b.id,
+                                    field: 'comments',
+                                    value: adminComment,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 text-[9px] font-extrabold text-amber-400/90 hover:text-amber-300 uppercase tracking-wide hover:underline cursor-pointer"
+                                title="Add or edit booking comments"
+                              >
+                                <Pencil size={9} />
+                                <span>{adminComment ? 'Edit Comment' : '+ Add Comment'}</span>
+                              </button>
+                            </div>
+                          )
+                        })()}
+                      </td>
+
+                      {/* SPOC */}
+                      <td className="py-4 px-5 min-w-[145px]">
+                        {(() => {
+                          const meta = bookingMetaMap[b.id] || {}
+                          const explicitSpoc = meta.spoc || b.spoc || ''
+                          const driverProf = assignedDriver
+                            ? (Array.isArray(assignedDriver.driver_profiles)
+                                ? assignedDriver.driver_profiles[0]
+                                : assignedDriver.driver_profiles)
+                            : null
+                          const driverSpoc = assignedDriver?.managed_by || driverProf?.managed_by || ''
+                          const isEditingThis =
+                            inlineEdit?.bookingId === b.id && inlineEdit.field === 'spoc'
+
+                          if (isEditingThis) {
+                            return (
+                              <div className="space-y-1.5">
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  list="booking-spoc-suggestions"
+                                  value={inlineEdit.value}
+                                  onChange={(e) =>
+                                    setInlineEdit({ ...inlineEdit, value: e.target.value })
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault()
+                                      handleSaveInlineMeta()
+                                    } else if (e.key === 'Escape') {
+                                      setInlineEdit(null)
+                                    }
+                                  }}
+                                  placeholder="SPOC name..."
+                                  className="w-full px-2 py-1 text-[11px] bg-slate-950 border border-indigo-500/60 rounded-lg text-white focus:outline-none"
+                                />
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={savingInlineMeta}
+                                    onClick={handleSaveInlineMeta}
+                                    className="px-2 py-0.5 rounded bg-indigo-500 hover:bg-indigo-400 text-white text-[9px] font-extrabold uppercase cursor-pointer disabled:opacity-50"
+                                  >
+                                    {savingInlineMeta ? 'Saving...' : 'Save'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setInlineEdit(null)}
+                                    className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[9px] font-bold uppercase cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          }
+
+                          return (
+                            <div className="space-y-1">
+                              {explicitSpoc ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-extrabold">
+                                  {explicitSpoc}
+                                </span>
+                              ) : driverSpoc ? (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800/80 border border-slate-700 text-slate-300 text-[10px] font-semibold"
+                                  title="Inherited from assigned driver's SPOC"
+                                >
+                                  {driverSpoc}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-slate-500 italic block">Not Assigned</span>
+                              )}
+                              <div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setInlineEdit({
+                                      bookingId: b.id,
+                                      field: 'spoc',
+                                      value: explicitSpoc || driverSpoc || '',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 text-[9px] font-extrabold text-indigo-400 hover:text-indigo-300 uppercase tracking-wide hover:underline cursor-pointer"
+                                  title="Assign or change booking SPOC"
+                                >
+                                  <Pencil size={9} />
+                                  <span>{explicitSpoc ? 'Change SPOC' : '+ Assign SPOC'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          )
+                        })()}
                       </td>
 
                       {/* Actions */}
@@ -1588,11 +2091,15 @@ export default function BookingsTab({
               const assignedDriver = drivers.find((d) => d.id === b.driver_id)
               const isMonthly = b.type === 'MONTHLY'
               const isHourly = b.type === 'HOURLY'
+              const unreadApps = getUnreadAppsForBooking(b)
+              const hasUnreadApps = unreadApps.length > 0
               return (
                 <div
                   key={b.id}
                   className={`p-4 space-y-3 transition-all ${
-                    isMonthly
+                    hasUnreadApps
+                      ? 'bg-rose-950/30 border-l-4 border-l-rose-500 ring-1 ring-inset ring-rose-500/35'
+                      : isMonthly
                       ? 'bg-emerald-950/[0.12] border-l-4 border-l-emerald-500'
                       : isHourly
                       ? 'border-l-4 border-l-amber-500/60'
@@ -1601,7 +2108,21 @@ export default function BookingsTab({
                 >
                   <div className="flex justify-between items-start gap-2 flex-wrap">
                     <div className="flex items-center gap-2 flex-wrap">
+                      {hasUnreadApps && (
+                        <span
+                          className="relative flex h-2.5 w-2.5 shrink-0"
+                          title={`${unreadApps.length} new monthly application(s) received`}
+                        >
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                          <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500" />
+                        </span>
+                      )}
                       <span className="font-extrabold text-white">{b.id}</span>
+                      {hasUnreadApps && (
+                        <span className="text-[8px] font-extrabold px-1.5 py-0.5 rounded-full bg-rose-500 text-white uppercase tracking-wide shadow-xs">
+                          {unreadApps.length} NEW {unreadApps.length === 1 ? 'APP' : 'APPS'}
+                        </span>
+                      )}
                       {!b.admin_approved && (
                         <span className="text-[8px] font-extrabold px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-400 uppercase tracking-wide">
                           PENDING
@@ -1646,6 +2167,149 @@ export default function BookingsTab({
                     <p className="text-[10px] truncate"><span className="text-rose-455 font-bold">Drop:</span> {b.drop}</p>
                   </div>
 
+                  {/* Mobile Comments & SPOC */}
+                  {(() => {
+                    const meta = bookingMetaMap[b.id] || {}
+                    const adminComment = meta.comments || b.comments || ''
+                    const custNotes = b.special_instructions || ''
+                    const driverProf = assignedDriver
+                      ? (Array.isArray(assignedDriver.driver_profiles)
+                          ? assignedDriver.driver_profiles[0]
+                          : assignedDriver.driver_profiles)
+                      : null
+                    const driverSpoc = assignedDriver?.managed_by || driverProf?.managed_by || ''
+                    const explicitSpoc = meta.spoc || b.spoc || ''
+                    const isEditingComment = inlineEdit?.bookingId === b.id && inlineEdit.field === 'comments'
+                    const isEditingSpoc = inlineEdit?.bookingId === b.id && inlineEdit.field === 'spoc'
+
+                    return (
+                      <div className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-2.5 space-y-2 text-[10px]">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex-1 min-w-0">
+                            <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400 block">
+                              SPOC
+                            </span>
+                            {isEditingSpoc ? (
+                              <div className="mt-1 flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  list="booking-spoc-suggestions"
+                                  value={inlineEdit.value}
+                                  onChange={(e) => setInlineEdit({ ...inlineEdit, value: e.target.value })}
+                                  className="flex-1 px-2 py-1 text-[11px] bg-slate-900 border border-indigo-500/60 rounded text-white focus:outline-none"
+                                  placeholder="SPOC name..."
+                                />
+                                <button
+                                  type="button"
+                                  disabled={savingInlineMeta}
+                                  onClick={handleSaveInlineMeta}
+                                  className="px-2 py-1 rounded bg-indigo-500 text-white text-[9px] font-extrabold uppercase cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setInlineEdit(null)}
+                                  className="px-2 py-1 rounded bg-slate-800 text-slate-300 text-[9px] font-bold uppercase cursor-pointer"
+                                >
+                                  X
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                {explicitSpoc || driverSpoc ? (
+                                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 font-bold">
+                                    {explicitSpoc || driverSpoc}
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-500 italic">Not Assigned</span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setInlineEdit({
+                                      bookingId: b.id,
+                                      field: 'spoc',
+                                      value: explicitSpoc || driverSpoc || '',
+                                    })
+                                  }
+                                  className="text-indigo-400 font-extrabold uppercase text-[9px] hover:underline cursor-pointer"
+                                >
+                                  {explicitSpoc ? 'Edit' : '+ Assign'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="border-t border-slate-800/70 pt-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400">
+                              Comments
+                            </span>
+                            {!isEditingComment && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setInlineEdit({
+                                    bookingId: b.id,
+                                    field: 'comments',
+                                    value: adminComment,
+                                  })
+                                }
+                                className="text-amber-400 font-extrabold uppercase text-[9px] hover:underline cursor-pointer"
+                              >
+                                {adminComment ? 'Edit' : '+ Add'}
+                              </button>
+                            )}
+                          </div>
+                          {isEditingComment ? (
+                            <div className="mt-1 space-y-1.5">
+                              <textarea
+                                rows={2}
+                                autoFocus
+                                value={inlineEdit.value}
+                                onChange={(e) => setInlineEdit({ ...inlineEdit, value: e.target.value })}
+                                className="w-full px-2 py-1 text-[11px] bg-slate-900 border border-amber-500/60 rounded text-white focus:outline-none resize-none"
+                                placeholder="Enter comments..."
+                              />
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={savingInlineMeta}
+                                  onClick={handleSaveInlineMeta}
+                                  className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-extrabold uppercase cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setInlineEdit(null)}
+                                  className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] font-bold uppercase cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="mt-0.5 space-y-0.5">
+                              {adminComment ? (
+                                <p className="text-slate-100 whitespace-pre-wrap break-words">{adminComment}</p>
+                              ) : null}
+                              {custNotes ? (
+                                <p className="text-slate-400 italic break-words">{adminComment ? `Note: ${custNotes}` : custNotes}</p>
+                              ) : null}
+                              {!adminComment && !custNotes && (
+                                <p className="text-slate-500 italic">No comments</p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })()}
+
                   <div className="pt-2.5 border-t border-slate-800 space-y-3">
                     {/* Driver Assignment Row */}
                     <div className="flex items-center justify-between text-xs gap-2">
@@ -1667,18 +2331,39 @@ export default function BookingsTab({
                           <span className="text-[10px] text-slate-400 italic">No driver assigned</span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap justify-end">
                         {isMonthly && (
-                          <button
-                            type="button"
-                            onClick={() => setReviewingMonthlyBooking(b)}
-                            className="bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 py-1 px-2 rounded-lg text-[9px] font-extrabold uppercase cursor-pointer flex items-center gap-1"
-                          >
-                            <Users size={10} />
-                            <span>
-                              {applications.filter((a) => a.booking_id === b.id).length} Apps
-                            </span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setReviewingMonthlyBooking(b)}
+                              className={`relative py-1 px-2 rounded-lg text-[9px] font-extrabold uppercase cursor-pointer flex items-center gap-1 border ${
+                                hasUnreadApps
+                                  ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border-rose-500/60'
+                                  : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-500/30'
+                              }`}
+                            >
+                              {hasUnreadApps && (
+                                <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500 border border-slate-900" />
+                                </span>
+                              )}
+                              <Users size={10} />
+                              <span>
+                                {applications.filter((a) => a.booking_id === b.id).length} Apps
+                              </span>
+                            </button>
+                            {hasUnreadApps && onMarkApplicationsRead && (
+                              <button
+                                type="button"
+                                onClick={() => onMarkApplicationsRead(unreadApps.map((a) => a.id))}
+                                className="bg-rose-500/15 hover:bg-rose-500 text-rose-300 hover:text-white border border-rose-500/40 py-1 px-2 rounded-lg text-[9px] font-extrabold uppercase cursor-pointer flex items-center gap-0.5"
+                              >
+                                <Check size={10} /> Read
+                              </button>
+                            )}
+                          </>
                         )}
                         <button
                           onClick={() => setAssigningBooking(b)}
@@ -2045,14 +2730,40 @@ export default function BookingsTab({
 
               {/* Special Instructions */}
               <div className="space-y-1">
-                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Special Instructions / Admin Notes</label>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Special Instructions / Driver Notes</label>
                 <textarea
                   rows={2}
                   value={specialInstructions}
                   onChange={(e) => setSpecialInstructions(e.target.value)}
                   className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500 resize-none"
-                  placeholder="Notes for driver, payment details, etc."
+                  placeholder="Notes for driver, extra amount, payment details, etc."
                 />
+              </div>
+
+              {/* Admin Comments & SPOC */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Comments</label>
+                  <textarea
+                    rows={2}
+                    value={bookingComments}
+                    onChange={(e) => setBookingComments(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500 resize-none"
+                    placeholder="Internal admin comments for this booking..."
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">SPOC (Managed By)</label>
+                  <input
+                    type="text"
+                    list="booking-spoc-suggestions"
+                    value={bookingSpoc}
+                    onChange={(e) => setBookingSpoc(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
+                    placeholder="e.g. Operations SPOC name"
+                  />
+                </div>
               </div>
 
               {/* Additional fields shown ONLY when editing */}
@@ -2314,7 +3025,22 @@ export default function BookingsTab({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                {(() => {
+                  const modalUnreadApps = getUnreadAppsForBooking(reviewingMonthlyBooking)
+                  if (modalUnreadApps.length === 0 || !onMarkApplicationsRead) return null
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onMarkApplicationsRead(modalUnreadApps.map((a) => a.id))}
+                      className="px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-1.5 bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/50 shadow-sm"
+                      title="Mark all unread applicants for this booking as read"
+                    >
+                      <Check size={13} />
+                      <span>Mark All Read ({modalUnreadApps.length})</span>
+                    </button>
+                  )
+                })()}
                 <button
                   type="button"
                   onClick={() => setShowAddApplicant((prev) => !prev)}
@@ -2600,6 +3326,7 @@ export default function BookingsTab({
                       const driver = drivers.find((d) => d.id === app.driver_id) || app.driver
                       const isCurrentlyAssigned = reviewingMonthlyBooking.driver_id === app.driver_id
                       const isAccepted = app.status === 'accepted' || isCurrentlyAssigned
+                      const isUnreadApp = app.status === 'pending' && !readApplicationIds.includes(app.id) && !isCurrentlyAssigned && reviewingMonthlyBooking.status !== 'completed'
 
                       // Extract selfie
                       const docs = Array.isArray(driver?.driver_documents)
@@ -2618,6 +3345,8 @@ export default function BookingsTab({
                           className={`p-4 rounded-xl border transition-all ${
                             isAccepted
                               ? 'bg-emerald-950/20 border-emerald-500/50 shadow-md shadow-emerald-950/30'
+                              : isUnreadApp
+                              ? 'bg-rose-950/20 border-rose-500/60 shadow-md shadow-rose-950/30'
                               : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
                           }`}
                         >
@@ -2645,9 +3374,17 @@ export default function BookingsTab({
                               {/* Details */}
                               <div className="space-y-1">
                                 <div className="flex items-center gap-2 flex-wrap">
+                                  {isUnreadApp && (
+                                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" title="New unread applicant" />
+                                  )}
                                   <h4 className="font-extrabold text-white text-sm">
                                     {driver?.full_name || 'Unknown Driver'}
                                   </h4>
+                                  {isUnreadApp && (
+                                    <span className="text-[8px] font-extrabold text-white bg-rose-500 px-1.5 py-0.5 rounded-full uppercase tracking-wider">
+                                      NEW
+                                    </span>
+                                  )}
                                   {driver?.unique_id && (
                                     <span className="text-[9px] font-mono text-slate-300 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
                                       {driver.unique_id}
@@ -2699,7 +3436,18 @@ export default function BookingsTab({
                             </div>
 
                             {/* Actions */}
-                            <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                            <div className="flex items-center gap-2 self-end sm:self-center shrink-0 flex-wrap justify-end">
+                              {isUnreadApp && onMarkApplicationsRead && (
+                                <button
+                                  type="button"
+                                  onClick={() => onMarkApplicationsRead([app.id])}
+                                  className="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500 text-rose-300 hover:text-white text-xs font-extrabold border border-rose-500/40 transition-colors cursor-pointer flex items-center gap-1"
+                                  title="Mark this applicant notification as read"
+                                >
+                                  <Check size={12} />
+                                  <span>Read</span>
+                                </button>
+                              )}
                               {driver && (
                                 <button
                                   type="button"

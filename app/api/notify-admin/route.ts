@@ -15,7 +15,7 @@ const supabaseAdminClient = createClient(supabaseUrl, supabaseServiceKey, {
 export async function POST(request: Request) {
   try {
     const body = await request.json()
-    let { booking, booking_id } = body
+    let { booking, booking_id, event_type, driver_id } = body
 
     // 1. If booking object is not passed directly, fetch booking from Supabase using booking_id
     if (!booking && booking_id) {
@@ -66,6 +66,20 @@ export async function POST(request: Request) {
       : 'Immediate / Not specified'
 
     let smsBody = `🚨 NEW BOOKING RECEIVED 🚨\n`
+    if (event_type === 'monthly_application') {
+      let driverName = 'A driver'
+      let driverPhone = ''
+      if (driver_id) {
+        const { data: driverData } = await supabaseAdminClient
+          .from('users')
+          .select('full_name, phone, current_area')
+          .eq('id', driver_id)
+          .maybeSingle()
+        if (driverData?.full_name) driverName = driverData.full_name
+        if (driverData?.phone) driverPhone = driverData.phone
+      }
+      smsBody = `🔔 NEW MONTHLY APPLICANT 🔔\nDriver: ${driverName}${driverPhone ? ` (${driverPhone})` : ''}\nBooking: #${booking.id || 'N/A'} (${booking.vehicle || 'Car'})\nPickup: ${booking.pickup || 'N/A'}\nSalary: ${formattedFare}\nReview in Admin Console.`
+    }
     // smsBody += `Booking ID: #${booking.id || 'N/A'}\n`
     // smsBody += `Customer: ${booking.customer_name || 'N/A'}\n`
     // smsBody += `Phone: ${booking.phone || 'N/A'}\n`

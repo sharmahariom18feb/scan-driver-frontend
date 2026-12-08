@@ -108,15 +108,71 @@ export default function BookingPage() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search)
-      const serviceParam = params.get('service')?.toLowerCase() || params.get('type')?.toLowerCase()
-      if (serviceParam) {
-        if (['oneway', 'roundtrip', 'monthly', 'outstation'].includes(serviceParam)) {
-          setTripType(serviceParam as TripType)
-        } else if (serviceParam === 'hourly') {
-          setTripType('roundtrip') // Hourly driver maps to Local Round Trip
-        } else if (serviceParam === 'weekly') {
+      const rawService = params.get('service')?.toLowerCase() || params.get('type')?.toLowerCase()
+      if (rawService) {
+        const normalized = rawService.replace(/[-_\s]/g, '')
+        if (['oneway', 'roundtrip', 'monthly', 'outstation'].includes(normalized)) {
+          setTripType(normalized as TripType)
+        } else if (normalized === 'hourly' || normalized === 'local') {
+          setTripType('roundtrip') // Hourly/local driver maps to Local Round Trip
+        } else if (normalized === 'weekly') {
           setTripType('monthly') // Maps to monthly with custom duration
         }
+      }
+
+      // Pre-fill extra amount if present in URL (?extra=500, ?extraAmt=500, ?extra_amt=500, ?extra_amount=500, ?tip=500)
+      const rawExtra = params.get('extra') || params.get('extraAmt') || params.get('extra_amt') || params.get('extra_amount') || params.get('extraAmount') || params.get('tip') || params.get('incentive')
+      if (rawExtra) {
+        const cleaned = rawExtra.replace(/[^0-9.]/g, '')
+        if (cleaned && !isNaN(Number(cleaned))) {
+          setExtraAmt(Math.max(0, Number(cleaned)))
+        }
+      }
+
+      // Pre-fill monthly days/hours or other params if provided
+      const daysParam = params.get('days') || params.get('monthlyDays') || params.get('monthly_days')
+      if (daysParam && !isNaN(Number(daysParam))) {
+        setMonthlyDays(Number(daysParam))
+      }
+      const hoursParam = params.get('hours') || params.get('monthlyHours') || params.get('monthly_hours')
+      if (hoursParam && !isNaN(Number(hoursParam))) {
+        setMonthlyHours(Number(hoursParam))
+      }
+      const roundHoursParam = params.get('roundHours') || params.get('round_hours')
+      if (roundHoursParam && !isNaN(Number(roundHoursParam))) {
+        setRoundHours(Number(roundHoursParam))
+      }
+      const kmsParam = params.get('estKms') || params.get('kms')
+      if (kmsParam && !isNaN(Number(kmsParam))) {
+        setEstKms(Number(kmsParam))
+      }
+      const carParam = params.get('car') || params.get('carType') || params.get('car_type')
+      if (carParam && ['hatchback', 'sedan', 'suv', 'luxury'].includes(carParam.toLowerCase())) {
+        setCarType(carParam.toLowerCase() as CarType)
+      }
+
+      // Pre-fill customer contact & locations if provided in link
+      const nameParam = params.get('name') || params.get('customerName') || params.get('customer_name')
+      if (nameParam) setCustomerName(nameParam)
+
+      const phoneParam = params.get('phone') || params.get('mobile')
+      if (phoneParam) {
+        const cleanPhone = phoneParam.replace(/[^0-9]/g, '').slice(-10)
+        if (cleanPhone.length === 10) setPhoneVal(cleanPhone)
+      }
+
+      const pickupParam = params.get('pickup') || params.get('from')
+      if (pickupParam) {
+        setPickup(pickupParam)
+        setPickupCommon(pickupParam)
+        setOutPickup(pickupParam)
+      }
+
+      const dropParam = params.get('drop') || params.get('to')
+      if (dropParam) {
+        setDrop(dropParam)
+        setOutDrop(dropParam)
+        setOutDest(dropParam)
       }
     }
   }, [])
@@ -299,10 +355,15 @@ export default function BookingPage() {
     } else if (tripType === 'monthly') {
       if (monthlyDays > 0 && monthlyHours > 0) {
         const res = calcMonthlyPriceVal(monthlyDays, monthlyHours)
-        amount = res.amount + (extraAmt || 0)
+        amount = res.amount
         note = 'Minimum salary · Final decided at interview'
       }
     }
+
+    if (amount !== null && extraAmt > 0) {
+      amount += extraAmt
+    }
+
     return { amount, note }
   }
 
@@ -467,6 +528,8 @@ export default function BookingPage() {
       console.warn('Could not fetch auto_approval setting:', settingErr)
     }
 
+    const extraInstruction = extraAmt > 0 ? ` | Extra Amount: ₹${extraAmt}` : ''
+
     const dbPayload = {
       id: bookingId,
       customer_name: customerName,
@@ -478,7 +541,7 @@ export default function BookingPage() {
       distance: finalDistance,
       fare: totalFare || 0,
       vehicle: carType.charAt(0).toUpperCase() + carType.slice(1),
-      special_instructions: comments + (emailVal ? ` | Email: ${emailVal}` : ''),
+      special_instructions: (comments + (emailVal ? ` | Email: ${emailVal}` : '') + extraInstruction).trim(),
       status: 'available' as const,
       type: mappedType,
       admin_approved: isAutoApproved,
@@ -560,9 +623,10 @@ export default function BookingPage() {
       }
     }
 
+    const extraNonMonthlyLine = extraAmt > 0 ? `\n➕ *Extra Amount (Incentive):* ₹${extraAmt.toLocaleString('en-IN')}` : ''
     const nightLine = nightCharge > 0 ? '\n🌙 *Night Charges (NTA):* ₹200 (10PM–6AM)' : ''
     const priceStr = tripType !== 'monthly' && totalFare
-      ? `\n💰 *Estimated Fare:* ₹${totalFare.toLocaleString('en-IN')}${nightLine}`
+      ? `\n💰 *Estimated Fare:* ₹${totalFare.toLocaleString('en-IN')}${extraNonMonthlyLine}${nightLine}`
       : ''
 
     const commentsStr = comments.trim() ? `\n📝 *Additional Comments:* ${comments.trim()}` : ''
@@ -1471,6 +1535,7 @@ ${commentsStr}${gpsStr}
         .booking-page-root .extra-amt-row {
           display: flex;
           align-items: stretch;
+          width: 100%;
         }
         
         .booking-page-root .extra-prefix {
@@ -1484,6 +1549,20 @@ ${commentsStr}${gpsStr}
           font-weight: 700;
           color: var(--muted);
           font-size: 16px;
+          flex-shrink: 0;
+        }
+
+        .booking-page-root .extra-amt-row input {
+          border-top-left-radius: 0 !important;
+          border-bottom-left-radius: 0 !important;
+          border-left: none !important;
+          width: 100%;
+        }
+
+        .booking-page-root .extra-amt-row input:focus {
+          border-color: var(--accent);
+          background: white;
+          box-shadow: 0 0 0 3px rgba(37,211,102,0.12);
         }
 
         /* Monthly breakdown */
@@ -1965,27 +2044,32 @@ ${commentsStr}${gpsStr}
                     <span className={cn("error-msg", errors.monthlyHours && "show")}>{errors.monthlyHours}</span>
                   </div>
 
-                  {monthlyDays > 0 && monthlyHours > 0 && (
-                    <div className="field">
-                      <label htmlFor="extra-amt-field">Extra Amount (Optional)</label>
-                      <div className="extra-amt-row">
-                        <span className="extra-prefix">₹</span>
-                        <input
-                          id="extra-amt-field"
-                          type="number"
-                          value={extraAmt || ''}
-                          onChange={(e) => setExtraAmt(Number(e.target.value))}
-                          placeholder="e.g. 2000"
-                          min="0"
-                          step="500"
-                          className={cn(inputBaseStyleOverride)}
-                        />
-                      </div>
-                      <p style={{ fontSize: '9px', color: '#8892aa', fontStyle: 'italic', marginTop: '4px', textAlign: 'left' }}>
-                        Higher amount = more driver interest = faster recruitment.
-                      </p>
+                  <div className="field">
+                    <label htmlFor="extra-amt-field">Extra Amount (Optional)</label>
+                    <div className="extra-amt-row">
+                      <span className="extra-prefix">₹</span>
+                      <input
+                        id="extra-amt-field"
+                        type="number"
+                        value={extraAmt === 0 ? '' : extraAmt}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          setExtraAmt(val === '' ? 0 : Math.max(0, Number(val)))
+                        }}
+                        placeholder="e.g. 2000"
+                        min="0"
+                        step="500"
+                      />
                     </div>
-                  )}
+                    {extraAmt > 0 && (
+                      <span style={{ fontSize: '11px', color: '#10b981', fontWeight: 600, marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        ✓ +₹{extraAmt.toLocaleString('en-IN')} extra driver incentive added to monthly salary
+                      </span>
+                    )}
+                    <p style={{ fontSize: '9px', color: '#8892aa', fontStyle: 'italic', marginTop: '4px', textAlign: 'left' }}>
+                      Higher amount = more driver interest = faster recruitment.
+                    </p>
+                  </div>
                 </>
               )}
 
@@ -2180,6 +2264,31 @@ ${commentsStr}${gpsStr}
                 </div>
               )}
 
+              {/* Extra Amount / Tip (Optional) for Non-Monthly trips */}
+              {tripType !== 'monthly' && (
+                <div className="field">
+                  <label htmlFor="extra-amt-field-common">Extra Amount / Tip (Optional)</label>
+                  <div className="extra-amt-row">
+                    <span className="extra-prefix">₹</span>
+                    <input
+                      id="extra-amt-field-common"
+                      type="number"
+                      value={extraAmt === 0 ? '' : extraAmt}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        setExtraAmt(val === '' ? 0 : Math.max(0, Number(val)))
+                      }}
+                      placeholder="e.g. 100, 200, 500"
+                      min="0"
+                      step="50"
+                    />
+                  </div>
+                  <p style={{ fontSize: '9px', color: '#8892aa', fontStyle: 'italic', marginTop: '4px', textAlign: 'left' }}>
+                    Extra tip / incentive = faster driver acceptance for your ride.
+                  </p>
+                </div>
+              )}
+
               {/* Comments */}
               <div className="field">
                 <label htmlFor="comments-field">Additional Comments (Optional)</label>
@@ -2282,6 +2391,12 @@ ${commentsStr}${gpsStr}
                         <div className="price-estimate">
                           <span className="price-label">💰 Estimated Fare</span>
                           <span className="price-amount">{totalFare ? `₹${totalFare.toLocaleString('en-IN')}` : '—'}</span>
+
+                          {extraAmt > 0 && (
+                            <span className="price-note" style={{ color: '#f5b800', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px' }}>
+                              <span>➕</span> Includes ₹{extraAmt.toLocaleString('en-IN')} Extra Driver Incentive
+                            </span>
+                          )}
 
                           {nightCharge > 0 && (
                             <span className="price-note" style={{ color: 'var(--accent)', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px' }}>
