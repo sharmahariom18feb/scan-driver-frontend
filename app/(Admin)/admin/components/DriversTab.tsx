@@ -1097,7 +1097,8 @@ export default function DriversTab({ onRefresh, mode = 'active' }: DriversTabPro
             <thead>
               <tr className="border-b border-slate-700 text-[10px] uppercase font-bold tracking-widest text-slate-300">
                 <th className="py-4 px-5">Driver Name</th>
-                <th className="py-4 px-5">Mobile & Remarks</th>
+                <th className="py-4 px-5">Mobile</th>
+                <th className="py-4 px-5">Remarks</th>
                 <th className="py-4 px-5">Area & Rating</th>
                 <th className="py-4 px-5">Employment Type</th>
                 <th className="py-4 px-5 text-right">Verification Action</th>
@@ -1106,7 +1107,7 @@ export default function DriversTab({ onRefresh, mode = 'active' }: DriversTabPro
             <tbody className="divide-y divide-slate-800 text-slate-200">
               {filteredDrivers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-xs text-slate-400 italic">
+                  <td colSpan={6} className="py-12 text-center text-xs text-slate-400 italic">
                     {mode === 'suspended'
                       ? 'No suspended drivers found.'
                       : 'No drivers registered matching current filters.'}
@@ -1147,8 +1148,8 @@ export default function DriversTab({ onRefresh, mode = 'active' }: DriversTabPro
                       </div>
                     </td>
 
-                    {/* Contact & Remarks */}
-                    <td className="py-4 px-5">
+                    {/* Contact */}
+                    <td className="py-4 px-5 whitespace-nowrap">
                       <p className="font-bold text-slate-100 flex items-center gap-1">
                         <Phone size={11} className="text-slate-450 shrink-0" /> {d.phone}
                       </p>
@@ -1158,16 +1159,20 @@ export default function DriversTab({ onRefresh, mode = 'active' }: DriversTabPro
                           {d.amount !== undefined && d.amount !== null ? `₹${Number(d.amount).toLocaleString('en-IN')}` : '₹0'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5 text-[11px] mt-1">
-                        <span className="text-slate-400 font-semibold">Remarks:</span>
-                        {(d.remarks || d.license_no) ? (
-                          <span className="font-bold text-emerald-400 bg-emerald-950/40 border border-emerald-800/60 px-1.5 py-0.5 rounded text-[10px] break-words">
-                            {d.remarks || d.license_no}
-                          </span>
-                        ) : (
-                          <span className="text-slate-500 italic text-[10px]">None</span>
-                        )}
-                      </div>
+                    </td>
+
+                    {/* Remarks */}
+                    <td className="py-4 px-5 max-w-[200px]">
+                      {(d.remarks || d.license_no) ? (
+                        <span
+                          className="inline-block font-bold text-emerald-400 bg-emerald-950/40 border border-emerald-800/60 px-2 py-0.5 rounded text-[10px] break-words"
+                          title={d.remarks || d.license_no}
+                        >
+                          {d.remarks || d.license_no}
+                        </span>
+                      ) : (
+                        <span className="text-slate-500 italic text-[10px]">None</span>
+                      )}
                     </td>
 
                     {/* Rating & Area */}
@@ -1201,20 +1206,20 @@ export default function DriversTab({ onRefresh, mode = 'active' }: DriversTabPro
                         
                         if (isFullTime) {
                           return (
-                            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-extrabold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-extrabold bg-blue-500/10 text-blue-400 border border-blue-500/20 whitespace-nowrap">
                               Full Time
                             </span>
                           )
                         }
                         if (isPartTime) {
                           return (
-                            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-extrabold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-extrabold bg-amber-500/10 text-amber-400 border border-amber-500/20 whitespace-nowrap">
                               Part Time
                             </span>
                           )
                         }
                         return (
-                          <span className="text-[10px] font-semibold text-slate-400">
+                          <span className="text-[10px] font-semibold text-slate-400 whitespace-nowrap">
                             {empType || 'N/A'}
                           </span>
                         )
