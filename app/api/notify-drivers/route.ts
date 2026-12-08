@@ -70,25 +70,25 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Booking not found or failed to fetch details' }, { status: 404 })
     }
 
-    // 2. Fetch all drivers who are currently online
-    const { data: onlineDrivers, error: driversError } = await clientToUse
+    // 2. Fetch all eligible drivers regardless of online/offline status
+    const { data: eligibleDrivers, error: driversError } = await clientToUse
       .from('users')
       .select('id')
       .eq('role', 'DRIVER')
-      .eq('is_online', true)
+      .eq('is_suspended', false)
 
     if (driversError) {
-      console.error('Error fetching online drivers:', driversError)
-      return NextResponse.json({ error: `Failed to fetch online drivers: ${driversError.message}` }, { status: 500 })
+      console.error('Error fetching eligible drivers:', driversError)
+      return NextResponse.json({ error: `Failed to fetch eligible drivers: ${driversError.message}` }, { status: 500 })
     }
 
-    if (!onlineDrivers || onlineDrivers.length === 0) {
-      return NextResponse.json({ success: true, message: 'No online drivers found to notify' })
+    if (!eligibleDrivers || eligibleDrivers.length === 0) {
+      return NextResponse.json({ success: true, message: 'No eligible drivers found to notify' })
     }
 
-    const driverIds = onlineDrivers.map((d) => d.id)
+    const driverIds = eligibleDrivers.map((d) => d.id)
 
-    // 3. Insert real-time database notifications for all online drivers
+    // 3. Insert real-time database notifications for all eligible drivers
     const isOneWay = booking.duration?.toLowerCase().includes('one way')
     const isMonthly = booking.type === 'MONTHLY'
     let tripTypeLabel = booking.type || 'Booking'
@@ -132,7 +132,7 @@ export async function POST(request: Request) {
       console.log(`Inserted ${notificationsToInsert.length} database notifications successfully.`)
     }
 
-    // 4. Fetch FCM tokens for these online drivers
+    // 4. Fetch FCM tokens for these eligible drivers
     const { data: tokensData, error: tokensError } = await clientToUse
       .from('driver_fcm_tokens')
       .select('fcm_token')
@@ -148,7 +148,7 @@ export async function POST(request: Request) {
     if (!tokensData || tokensData.length === 0) {
       return NextResponse.json({
         success: true,
-        message: 'Database notifications inserted, but no active FCM tokens found for online drivers.'
+        message: 'Database notifications inserted, but no active FCM tokens found for eligible drivers.'
       })
     }
 

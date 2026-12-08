@@ -132,8 +132,20 @@ export default function BookingsTab({
   const [bookingSpoc, setBookingSpoc] = useState('')
   const [adminApproved, setAdminApproved] = useState(false)
 
-  // Booking Comments & SPOC metadata state (persisted via system_settings booking_meta:<id>)
-  const [bookingMetaMap, setBookingMetaMap] = useState<Record<string, { comments?: string; spoc?: string }>>({})
+  // Booking Comments, SPOC & Payment Status metadata state (persisted via system_settings booking_meta:<id>)
+  type BookingPaymentStatus = 'completed' | 'driver_pending' | 'customer_pending'
+  const isValidPaymentStatus = (val: any): val is BookingPaymentStatus =>
+    val === 'completed' || val === 'driver_pending' || val === 'customer_pending'
+  const formatPaymentStatusLabel = (val?: string | null) => {
+    if (val === 'completed') return 'Completed'
+    if (val === 'driver_pending') return 'Driver Pending'
+    if (val === 'customer_pending') return 'Customer Pending'
+    return ''
+  }
+
+  const [bookingMetaMap, setBookingMetaMap] = useState<
+    Record<string, { comments?: string; spoc?: string; paymentStatus?: BookingPaymentStatus }>
+  >({})
   const [inlineEdit, setInlineEdit] = useState<{ bookingId: string; field: 'comments' | 'spoc'; value: string } | null>(null)
   const [savingInlineMeta, setSavingInlineMeta] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -141,7 +153,7 @@ export default function BookingsTab({
   const [distance, setDistance] = useState('N/A')
   const [status, setStatus] = useState<Booking['status']>('available')
   const [tripStatus, setTripStatus] = useState('not_started')
-  const [paymentType, setPaymentType] = useState<'CASH' | 'QR' | ''>('')
+  const [paymentType, setPaymentType] = useState<BookingPaymentStatus>('customer_pending')
   const [invoiceId, setInvoiceId] = useState('')
   const [driverId, setDriverId] = useState<string | null>(null)
 
@@ -221,7 +233,7 @@ export default function BookingsTab({
         .in('key', keys)
 
       if (error || !data) return
-      const nextEntries: Record<string, { comments?: string; spoc?: string }> = {}
+      const nextEntries: Record<string, { comments?: string; spoc?: string; paymentStatus?: BookingPaymentStatus }> = {}
       data.forEach((row: { key: string; value: string }) => {
         const id = row.key.replace(/^booking_meta:/, '')
         try {
@@ -230,6 +242,7 @@ export default function BookingsTab({
             nextEntries[id] = {
               comments: typeof parsed.comments === 'string' ? parsed.comments : '',
               spoc: typeof parsed.spoc === 'string' ? parsed.spoc : '',
+              paymentStatus: isValidPaymentStatus(parsed.paymentStatus) ? parsed.paymentStatus : undefined,
             }
           }
         } catch {}
@@ -242,12 +255,13 @@ export default function BookingsTab({
 
   const saveBookingMeta = async (
     bookingId: string,
-    patch: { comments?: string; spoc?: string }
+    patch: { comments?: string; spoc?: string; paymentStatus?: BookingPaymentStatus }
   ) => {
     const existing = bookingMetaMap[bookingId] || {}
     const merged = {
       comments: patch.comments !== undefined ? patch.comments.trim() : (existing.comments || ''),
       spoc: patch.spoc !== undefined ? patch.spoc.trim() : (existing.spoc || ''),
+      paymentStatus: patch.paymentStatus !== undefined ? patch.paymentStatus : existing.paymentStatus,
     }
     setBookingMetaMap((prev) => ({ ...prev, [bookingId]: merged }))
     const { error } = await supabase
@@ -678,7 +692,7 @@ export default function BookingsTab({
     setDistance('N/A')
     setStatus('available')
     setTripStatus('not_started')
-    setPaymentType('')
+    setPaymentType('customer_pending')
     setInvoiceId('')
     setDriverId(null)
   }
@@ -698,7 +712,20 @@ export default function BookingsTab({
     setDistance(b.distance || 'N/A')
     setStatus(b.status || 'available')
     setTripStatus(b.trip_status || 'not_started')
-    setPaymentType(b.payment_type || '')
+    const metaPayment = bookingMetaMap[b.id]?.paymentStatus
+    if (isValidPaymentStatus(metaPayment)) {
+      setPaymentType(metaPayment)
+    } else if (
+      b.payment_type === 'CASH' ||
+      b.payment_type === 'QR' ||
+      b.trip_status === 'payment_received' ||
+      b.trip_status === 'completed' ||
+      b.status === 'completed'
+    ) {
+      setPaymentType('completed')
+    } else {
+      setPaymentType('customer_pending')
+    }
     setInvoiceId(b.invoice_id || '')
     setDriverId(b.driver_id || null)
 
@@ -800,7 +827,6 @@ export default function BookingsTab({
       admin_approved: adminApproved,
       status: finalStatus,
       trip_status: tripStatus,
-      payment_type: paymentType || null,
       invoice_id: invoiceId || null,
       driver_id: driverId || null,
     }
@@ -816,6 +842,7 @@ export default function BookingsTab({
       await saveBookingMeta(editingBooking.id, {
         comments: bookingComments,
         spoc: bookingSpoc,
+        paymentStatus: paymentType,
       }).catch((metaErr) => console.warn('Meta update warning:', metaErr))
 
       toast.success(`Booking ${editingBooking.id} updated successfully!`)
@@ -1245,8 +1272,8 @@ export default function BookingsTab({
         return
       }
 
-      // Fetch booking comments & SPOC metadata for exported rows
-      const exportMetaMap: Record<string, { comments?: string; spoc?: string }> = { ...bookingMetaMap }
+      // Fetch booking comments, SPOC & payment status metadata for exported rows
+      const exportMetaMap: Record<string, { comments?: string; spoc?: string; paymentStatus?: BookingPaymentStatus }> = { ...bookingMetaMap }
       try {
         const { data: metaData } = await supabase
           .from('system_settings')
@@ -1261,6 +1288,7 @@ export default function BookingsTab({
                 exportMetaMap[id] = {
                   comments: typeof parsed.comments === 'string' ? parsed.comments : '',
                   spoc: typeof parsed.spoc === 'string' ? parsed.spoc : '',
+                  paymentStatus: isValidPaymentStatus(parsed.paymentStatus) ? parsed.paymentStatus : undefined,
                 }
               }
             } catch {}
@@ -1303,7 +1331,7 @@ export default function BookingsTab({
           'Duration': b.duration || 'N/A',
           'Distance': b.distance || 'N/A',
           'Fare (₹)': b.fare ?? 'N/A',
-          'Payment Type': b.payment_type || 'N/A',
+          'Payment Type': formatPaymentStatusLabel(meta.paymentStatus) || b.payment_type || 'N/A',
           'Invoice ID': b.invoice_id || 'N/A',
           'Driver Name': assignedDriver?.full_name || (b.driver_id ? 'Driver Assigned' : 'Unassigned'),
           'Driver ID': assignedDriver?.unique_id || 'N/A',
@@ -1701,6 +1729,19 @@ export default function BookingsTab({
                                 </button>
                               )}
                             </div>
+                          )}
+                          {bookingMetaMap[b.id]?.paymentStatus && (
+                            <span
+                              className={`inline-block text-[9px] font-bold px-1.5 py-0.5 rounded border mt-0.5 ${
+                                bookingMetaMap[b.id]?.paymentStatus === 'completed'
+                                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                                  : bookingMetaMap[b.id]?.paymentStatus === 'driver_pending'
+                                  ? 'bg-amber-500/10 text-amber-400 border-amber-500/25'
+                                  : 'bg-rose-500/10 text-rose-400 border-rose-500/25'
+                              }`}
+                            >
+                              Payment: {formatPaymentStatusLabel(bookingMetaMap[b.id]?.paymentStatus)}
+                            </span>
                           )}
                         </div>
                       </td>
@@ -2832,12 +2873,12 @@ export default function BookingsTab({
                       <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Payment Type</label>
                       <select
                         value={paymentType}
-                        onChange={(e) => setPaymentType(e.target.value as 'CASH' | 'QR' | '')}
+                        onChange={(e) => setPaymentType(e.target.value as BookingPaymentStatus)}
                         className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
                       >
-                        <option value="">Pending / Not Specified</option>
-                        <option value="CASH">Cash</option>
-                        <option value="QR">QR / Online Payment</option>
+                        <option value="completed">Completed</option>
+                        <option value="driver_pending">Driver Pending</option>
+                        <option value="customer_pending">Customer Pending</option>
                       </select>
                     </div>
 

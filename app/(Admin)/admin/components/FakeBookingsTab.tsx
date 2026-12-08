@@ -259,7 +259,7 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
         console.warn('Failed to broadcast push notification to drivers')
       } else {
         const data = await response.json()
-        toast.info(`Push notifications sent to ${data.sentCount || 0} online drivers!`)
+        toast.info(`Push notifications sent to ${data.sentCount || 0} drivers!`)
       }
     } catch (err) {
       console.error('Error broadcasting push notification:', err)
@@ -464,7 +464,7 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-slate-500 mt-0.5">Visible to online drivers right now</p>
+            <p className="text-[10px] text-slate-500 mt-0.5">Visible to drivers right now</p>
           </div>
           <div className="h-10 w-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
             <Radio size={20} className={liveCount > 0 ? 'animate-pulse' : ''} />
@@ -690,12 +690,12 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
                       {/* Actions */}
                       <td className="py-3.5 px-4 align-top text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* Notify Online Drivers */}
+                          {/* Notify Drivers */}
                           <button
                             onClick={() => broadcastPushNotification(b.id)}
                             disabled={isLoadingThis}
                             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 hover:text-amber-300 border border-slate-700 transition-all cursor-pointer shadow-xs"
-                            title="Send Push Notification to Online Drivers"
+                            title="Send Push Notification to Drivers"
                           >
                             <Bell size={14} />
                           </button>
@@ -949,7 +949,7 @@ export default function FakeBookingsTab({ onRefresh }: FakeBookingsTabProps) {
                   <label htmlFor="pushNotifyCheck" className="text-xs text-slate-300 cursor-pointer select-none">
                     <span className="font-bold text-white block">Broadcast Push Notification Immediately</span>
                     <span className="text-[11px] text-slate-400">
-                      Send Firebase push alert &amp; sound to all online drivers right now.
+                      Send Firebase push alert &amp; sound to all eligible drivers right now.
                     </span>
                   </label>
                 </div>

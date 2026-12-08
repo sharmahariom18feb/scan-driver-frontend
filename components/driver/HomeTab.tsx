@@ -200,36 +200,21 @@ export default function HomeTab({
               Available Bookings
             </h3>
             <span className="px-2 py-0.5 rounded-full bg-surface2 border border-border/15 text-[10px] font-semibold text-gold-light">
-              {isOnline ? availableBookings.length : 0} available
+              {availableBookings.length} available
             </span>
           </div>
-          {isOnline && (
-            <button
-              onClick={onRefresh}
-              disabled={loading}
-              className="p-1.5 rounded-lg border border-border/10 text-text-muted hover:text-gold-light hover:bg-surface2 transition-all cursor-pointer flex items-center justify-center disabled:opacity-50"
-              title="Refresh Bookings"
-            >
-              <RefreshCw size={14} className={cn(loading && 'animate-spin')} />
-            </button>
-          )}
+          <button
+            onClick={onRefresh}
+            disabled={loading}
+            className="p-1.5 rounded-lg border border-border/10 text-text-muted hover:text-gold-light hover:bg-surface2 transition-all cursor-pointer flex items-center justify-center disabled:opacity-50"
+            title="Refresh Bookings"
+          >
+            <RefreshCw size={14} className={cn(loading && 'animate-spin')} />
+          </button>
         </div>
 
-        {!isOnline ? (
-          /* Offline State */
-          <div className="bg-card/40 border border-dashed border-border/10 rounded-xl p-8 text-center flex flex-col items-center justify-center gap-4 transition-all duration-300">
-            <div className="h-12 w-12 rounded-full bg-surface2 border border-border/10 flex items-center justify-center text-text-muted">
-              <Search size={22} className="animate-float" />
-            </div>
-            <div className="space-y-1">
-              <h4 className="font-semibold text-base">Go Online to See Bookings</h4>
-              <p className="text-sm text-text-muted max-w-[240px] mx-auto leading-relaxed">
-                Toggle online status above to start receiving booking requests in Delhi NCR.
-              </p>
-            </div>
-          </div>
-        ) : availableBookings.length === 0 ? (
-          /* Online and Empty State with Search Button */
+        {availableBookings.length === 0 ? (
+          /* Empty State with Search Button */
           <div className="bg-card/40 border border-border/10 rounded-xl p-8 text-center flex flex-col items-center justify-center gap-4">
             <div className="h-12 w-12 rounded-full bg-surface2 border border-border/10 flex items-center justify-center text-text-muted">
               <Search size={22} className="text-gold-light" />
@@ -251,7 +236,7 @@ export default function HomeTab({
             </button>
           </div>
         ) : (
-          /* Bookings List when online */
+          /* Bookings List */
           <div className="space-y-4">
             {availableBookings.map((booking) => (
               <div

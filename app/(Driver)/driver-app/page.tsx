@@ -183,9 +183,9 @@ export default function DriverApp() {
     return () => clearInterval(interval)
   }, [resendTimer])
 
-  // Real-time Supabase subscriptions when logged in and online
+  // Real-time Supabase subscriptions when logged in
   useEffect(() => {
-    if (!isAuthenticated || !isOnline || !info) return
+    if (!isAuthenticated || !info) return
 
     const bookingsSubscription = supabase
       .channel('realtime-bookings')
@@ -218,7 +218,7 @@ export default function DriverApp() {
       supabase.removeChannel(bookingsSubscription)
       supabase.removeChannel(notificationsSubscription)
     }
-  }, [isAuthenticated, isOnline, info, dispatch])
+  }, [isAuthenticated, info, dispatch])
 
   // Initialize edit profile fields when user is loaded
   useEffect(() => {
@@ -532,10 +532,6 @@ export default function DriverApp() {
   }
 
   const handleRefreshBookings = async () => {
-    if (!isOnline) {
-      toast.error('Please go online to refresh bookings')
-      return
-    }
     const myPromise = dispatch(fetchBookings())
     toast.promise(myPromise, {
       loading: 'Fetching latest bookings...',
