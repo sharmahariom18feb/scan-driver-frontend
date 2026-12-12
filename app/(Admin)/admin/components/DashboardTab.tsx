@@ -1,7 +1,7 @@
 'use client'
 
 import React from 'react'
-import { Briefcase, Users, CheckCircle, Clock, ShieldAlert, Activity, ArrowRight, Zap } from 'lucide-react'
+import { Briefcase, Users, CheckCircle, Clock, ShieldAlert, Activity, ArrowRight, Zap, IndianRupee } from 'lucide-react'
 import { DashboardStats, Booking, Driver } from '../types'
 import { renderBookingTypeBadge } from './BookingsTab'
 
@@ -101,7 +101,7 @@ export default function DashboardTab({
       </div> */}
 
       {/* Metrics grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Total Bookings */}
         <div className="bg-slate-900 border border-slate-700/80 p-5 rounded-2xl flex items-center gap-4 hover:border-amber-500/40 transition-all duration-300 shadow-md">
           <div className="h-12 w-12 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
@@ -121,6 +121,19 @@ export default function DashboardTab({
           <div>
             <p className="text-[10px] uppercase font-extrabold tracking-wider text-slate-300">Active / Open</p>
             <p className="text-2xl font-extrabold text-white mt-0.5">{stats.availableBookings + stats.acceptedBookings}</p>
+          </div>
+        </div>
+
+        {/* Total Revenue */}
+        <div className="bg-slate-900 border border-slate-700/80 p-5 rounded-2xl flex items-center gap-4 hover:border-teal-500/40 transition-all duration-300 shadow-md">
+          <div className="h-12 w-12 rounded-xl bg-teal-500/10 border border-teal-500/30 flex items-center justify-center text-teal-400 shrink-0">
+            <IndianRupee size={22} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase font-extrabold tracking-wider text-slate-300">Total Revenue</p>
+            <p className="text-2xl font-extrabold text-white mt-0.5 truncate" title={`₹${(stats.totalRevenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`}>
+              ₹{(stats.totalRevenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+            </p>
           </div>
         </div>
 

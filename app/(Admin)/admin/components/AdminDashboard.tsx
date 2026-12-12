@@ -116,6 +116,7 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
     availableBookings: 0,
     acceptedBookings: 0,
     completedBookings: 0,
+    totalRevenue: 0,
     totalDrivers: 0,
     onlineDrivers: 0,
     pendingDriversCount: 0,
@@ -390,7 +391,8 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
         recentDriversRes,
         pendingEnquiriesRes,
         suspendedDriversRes,
-        activeFakeRes
+        activeFakeRes,
+        bookingMetaRes
       ] = await Promise.all([
         supabase.from('bookings').select('*', { count: 'exact', head: true }).or('is_fake.is.null,is_fake.eq.false'),
         supabase.from('bookings').select('*', { count: 'exact', head: true }).eq('status', 'available').or('is_fake.is.null,is_fake.eq.false'),
@@ -404,11 +406,58 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
         supabase.from('users').select('*, driver_profiles(*)').eq('role', 'DRIVER').eq('is_suspended', false).order('created_at', { ascending: false }).limit(5),
         supabase.from('customer_enquiries').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
         supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'DRIVER').eq('is_suspended', true),
-        supabase.from('bookings').select('*', { count: 'exact', head: true }).eq('is_fake', true).eq('status', 'available')
+        supabase.from('bookings').select('*', { count: 'exact', head: true }).eq('is_fake', true).eq('status', 'available'),
+        supabase.from('system_settings').select('key, value').like('key', 'booking_meta:%')
       ])
 
       if (recentBookingsRes.error) throw recentBookingsRes.error
       if (recentDriversRes.error) throw recentDriversRes.error
+
+      // Compute Total Revenue across all non-fake bookings (from booking_meta:<id> or bookings.revenue fallback)
+      let totalRevenue = 0
+      try {
+        let revenueBookingsRes: { data: Array<{ id: string; revenue?: number | string | null }> | null; error: any } =
+          await supabase
+            .from('bookings')
+            .select('id, revenue')
+            .or('is_fake.is.null,is_fake.eq.false')
+
+        if (revenueBookingsRes.error) {
+          revenueBookingsRes = await supabase
+            .from('bookings')
+            .select('id')
+            .or('is_fake.is.null,is_fake.eq.false')
+        }
+
+        const metaRevenueByBookingId = new Map<string, string>()
+        if (bookingMetaRes?.data) {
+          bookingMetaRes.data.forEach((row: { key: string; value: string }) => {
+            const id = row.key.replace(/^booking_meta:/, '')
+            try {
+              const parsed = JSON.parse(row.value)
+              if (parsed && typeof parsed === 'object' && parsed.revenue !== undefined && parsed.revenue !== null) {
+                const revStr = String(parsed.revenue).trim()
+                if (revStr !== '') {
+                  metaRevenueByBookingId.set(id, revStr)
+                }
+              }
+            } catch {}
+          })
+        }
+
+        ;(revenueBookingsRes.data || []).forEach((b) => {
+          const rawRev = metaRevenueByBookingId.has(b.id) ? metaRevenueByBookingId.get(b.id) : b.revenue
+          if (rawRev === undefined || rawRev === null) return
+          const trimmed = String(rawRev).trim()
+          if (!trimmed) return
+          const num = Number(trimmed)
+          if (Number.isFinite(num)) {
+            totalRevenue += num
+          }
+        })
+      } catch (revErr) {
+        console.warn('Error calculating total revenue:', revErr)
+      }
 
       const castedBookings = (recentBookingsRes.data || []) as Booking[]
       const castedDrivers = (recentDriversRes.data || []) as Driver[]
@@ -421,6 +470,7 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
         availableBookings: availableBookingsRes.count || 0,
         acceptedBookings: acceptedBookingsRes.count || 0,
         completedBookings: completedBookingsRes.count || 0,
+        totalRevenue,
         totalDrivers: totalDriversRes.count || 0,
         onlineDrivers: onlineDriversRes.count || 0,
         pendingDriversCount: pendingDriversRes.count || 0,
@@ -530,6 +580,10 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
                 syncReadApplicationIds(parsed)
               }
             } catch {}
+          }
+          const changedKey = (payload.new as any)?.key || (payload.old as any)?.key
+          if (typeof changedKey === 'string' && changedKey.startsWith('booking_meta:')) {
+            fetchData()
           }
         }
       )

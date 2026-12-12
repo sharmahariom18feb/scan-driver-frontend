@@ -69,6 +69,9 @@ export interface Booking {
   special_instructions: string | null
   comments?: string | null
   spoc?: string | null
+  revenue?: number | string | null
+  client_feedback?: string | null
+  driver_feedback?: string | null
   status: 'available' | 'accepted' | 'passed' | 'completed'
   type: 'HOURLY' | 'WEEKLY' | 'MONTHLY' | 'OUTSTATION' | 'CORPORATE' | 'AIRPORT DROP' | 'EVENT' | 'ONE WAY'
   driver_id: string | null
@@ -105,6 +108,7 @@ export interface DashboardStats {
   availableBookings: number
   acceptedBookings: number
   completedBookings: number
+  totalRevenue: number
   totalDrivers: number
   onlineDrivers: number
   pendingDriversCount: number

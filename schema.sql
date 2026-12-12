@@ -64,6 +64,9 @@ create table if not exists public.bookings (
   special_instructions text,
   comments text,
   spoc text,
+  revenue numeric,
+  client_feedback text,
+  driver_feedback text,
   status text not null check (status in ('available', 'accepted', 'passed', 'completed')) default 'available',
   type text not null check (type in ('HOURLY', 'WEEKLY', 'MONTHLY', 'OUTSTATION', 'CORPORATE', 'AIRPORT DROP', 'EVENT')),
   driver_id uuid references public.users(id) on delete set null,
@@ -698,6 +701,11 @@ create trigger trg_log_booking_status_change
 -- Add comments and spoc columns to bookings table
 alter table if exists public.bookings add column if not exists comments text;
 alter table if exists public.bookings add column if not exists spoc text;
+
+-- Add revenue, client_feedback, and driver_feedback columns to bookings table
+alter table if exists public.bookings add column if not exists revenue numeric;
+alter table if exists public.bookings add column if not exists client_feedback text;
+alter table if exists public.bookings add column if not exists driver_feedback text;
 
 
 

@@ -130,10 +130,23 @@ export default function BookingsTab({
   const [specialInstructions, setSpecialInstructions] = useState('')
   const [bookingComments, setBookingComments] = useState('')
   const [bookingSpoc, setBookingSpoc] = useState('')
+  const [bookingRevenue, setBookingRevenue] = useState('')
+  const [bookingClientFeedback, setBookingClientFeedback] = useState('')
+  const [bookingDriverFeedback, setBookingDriverFeedback] = useState('')
   const [adminApproved, setAdminApproved] = useState(false)
 
-  // Booking Comments, SPOC & Payment Status metadata state (persisted via system_settings booking_meta:<id>)
+  // Booking Comments, SPOC, Payment Status, Revenue & Feedback metadata state (persisted via system_settings booking_meta:<id>)
   type BookingPaymentStatus = 'completed' | 'driver_pending' | 'customer_pending'
+  type BookingMeta = {
+    comments?: string
+    spoc?: string
+    paymentStatus?: BookingPaymentStatus
+    revenue?: string
+    clientFeedback?: string
+    driverFeedback?: string
+  }
+  type InlineMetaField = 'comments' | 'spoc'
+
   const isValidPaymentStatus = (val: any): val is BookingPaymentStatus =>
     val === 'completed' || val === 'driver_pending' || val === 'customer_pending'
   const formatPaymentStatusLabel = (val?: string | null) => {
@@ -142,11 +155,30 @@ export default function BookingsTab({
     if (val === 'customer_pending') return 'Customer Pending'
     return ''
   }
+  const parseBookingMeta = (rawValue: string): BookingMeta | null => {
+    try {
+      const parsed = JSON.parse(rawValue)
+      if (!parsed || typeof parsed !== 'object') return null
+      return {
+        comments: typeof parsed.comments === 'string' ? parsed.comments : '',
+        spoc: typeof parsed.spoc === 'string' ? parsed.spoc : '',
+        paymentStatus: isValidPaymentStatus(parsed.paymentStatus) ? parsed.paymentStatus : undefined,
+        revenue:
+          typeof parsed.revenue === 'number'
+            ? String(parsed.revenue)
+            : typeof parsed.revenue === 'string'
+              ? parsed.revenue
+              : '',
+        clientFeedback: typeof parsed.clientFeedback === 'string' ? parsed.clientFeedback : '',
+        driverFeedback: typeof parsed.driverFeedback === 'string' ? parsed.driverFeedback : '',
+      }
+    } catch {
+      return null
+    }
+  }
 
-  const [bookingMetaMap, setBookingMetaMap] = useState<
-    Record<string, { comments?: string; spoc?: string; paymentStatus?: BookingPaymentStatus }>
-  >({})
-  const [inlineEdit, setInlineEdit] = useState<{ bookingId: string; field: 'comments' | 'spoc'; value: string } | null>(null)
+  const [bookingMetaMap, setBookingMetaMap] = useState<Record<string, BookingMeta>>({})
+  const [inlineEdit, setInlineEdit] = useState<{ bookingId: string; field: InlineMetaField; value: string } | null>(null)
   const [savingInlineMeta, setSavingInlineMeta] = useState(false)
   const [creating, setCreating] = useState(false)
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null)
@@ -233,35 +265,32 @@ export default function BookingsTab({
         .in('key', keys)
 
       if (error || !data) return
-      const nextEntries: Record<string, { comments?: string; spoc?: string; paymentStatus?: BookingPaymentStatus }> = {}
+      const nextEntries: Record<string, BookingMeta> = {}
       data.forEach((row: { key: string; value: string }) => {
         const id = row.key.replace(/^booking_meta:/, '')
-        try {
-          const parsed = JSON.parse(row.value)
-          if (parsed && typeof parsed === 'object') {
-            nextEntries[id] = {
-              comments: typeof parsed.comments === 'string' ? parsed.comments : '',
-              spoc: typeof parsed.spoc === 'string' ? parsed.spoc : '',
-              paymentStatus: isValidPaymentStatus(parsed.paymentStatus) ? parsed.paymentStatus : undefined,
-            }
-          }
-        } catch {}
+        const parsed = parseBookingMeta(row.value)
+        if (parsed) {
+          nextEntries[id] = parsed
+        }
       })
       setBookingMetaMap((prev) => ({ ...prev, ...nextEntries }))
     } catch (err) {
-      console.warn('Error fetching booking comments/spoc meta:', err)
+      console.warn('Error fetching booking meta:', err)
     }
   }
 
   const saveBookingMeta = async (
     bookingId: string,
-    patch: { comments?: string; spoc?: string; paymentStatus?: BookingPaymentStatus }
+    patch: Partial<BookingMeta>
   ) => {
     const existing = bookingMetaMap[bookingId] || {}
-    const merged = {
+    const merged: BookingMeta = {
       comments: patch.comments !== undefined ? patch.comments.trim() : (existing.comments || ''),
       spoc: patch.spoc !== undefined ? patch.spoc.trim() : (existing.spoc || ''),
       paymentStatus: patch.paymentStatus !== undefined ? patch.paymentStatus : existing.paymentStatus,
+      revenue: patch.revenue !== undefined ? patch.revenue.trim() : (existing.revenue || ''),
+      clientFeedback: patch.clientFeedback !== undefined ? patch.clientFeedback.trim() : (existing.clientFeedback || ''),
+      driverFeedback: patch.driverFeedback !== undefined ? patch.driverFeedback.trim() : (existing.driverFeedback || ''),
     }
     setBookingMetaMap((prev) => ({ ...prev, [bookingId]: merged }))
     const { error } = await supabase
@@ -282,12 +311,9 @@ export default function BookingsTab({
     if (!inlineEdit) return
     setSavingInlineMeta(true)
     try {
-      await saveBookingMeta(
-        inlineEdit.bookingId,
-        inlineEdit.field === 'comments'
-          ? { comments: inlineEdit.value }
-          : { spoc: inlineEdit.value }
-      )
+      await saveBookingMeta(inlineEdit.bookingId, {
+        [inlineEdit.field]: inlineEdit.value,
+      })
       toast.success(
         inlineEdit.field === 'comments'
           ? `Comments updated for ${inlineEdit.bookingId}`
@@ -598,10 +624,19 @@ export default function BookingsTab({
       const { error } = await supabase.from('bookings').insert(payload)
       if (error) throw error
 
-      if (bookingComments.trim() || bookingSpoc.trim()) {
+      if (
+        bookingComments.trim() ||
+        bookingSpoc.trim() ||
+        bookingRevenue.trim() ||
+        bookingClientFeedback.trim() ||
+        bookingDriverFeedback.trim()
+      ) {
         await saveBookingMeta(bookingId, {
           comments: bookingComments,
           spoc: bookingSpoc,
+          revenue: bookingRevenue,
+          clientFeedback: bookingClientFeedback,
+          driverFeedback: bookingDriverFeedback,
         }).catch((metaErr) => console.warn('Meta save warning:', metaErr))
       }
 
@@ -660,6 +695,9 @@ export default function BookingsTab({
       setSpecialInstructions('')
       setBookingComments('')
       setBookingSpoc('')
+      setBookingRevenue('')
+      setBookingClientFeedback('')
+      setBookingDriverFeedback('')
       setAdminApproved(false)
 
       refreshAll()
@@ -688,6 +726,9 @@ export default function BookingsTab({
     setSpecialInstructions('')
     setBookingComments('')
     setBookingSpoc('')
+    setBookingRevenue('')
+    setBookingClientFeedback('')
+    setBookingDriverFeedback('')
     setAdminApproved(false)
     setDistance('N/A')
     setStatus('available')
@@ -707,6 +748,12 @@ export default function BookingsTab({
     setSpecialInstructions(b.special_instructions || '')
     setBookingComments(bookingMetaMap[b.id]?.comments ?? b.comments ?? '')
     setBookingSpoc(bookingMetaMap[b.id]?.spoc ?? b.spoc ?? '')
+    setBookingRevenue(
+      bookingMetaMap[b.id]?.revenue ??
+        (b.revenue !== undefined && b.revenue !== null ? String(b.revenue) : '')
+    )
+    setBookingClientFeedback(bookingMetaMap[b.id]?.clientFeedback ?? b.client_feedback ?? '')
+    setBookingDriverFeedback(bookingMetaMap[b.id]?.driverFeedback ?? b.driver_feedback ?? '')
     setAdminApproved(b.admin_approved || false)
     setTripType(b.type || 'HOURLY')
     setDistance(b.distance || 'N/A')
@@ -843,6 +890,9 @@ export default function BookingsTab({
         comments: bookingComments,
         spoc: bookingSpoc,
         paymentStatus: paymentType,
+        revenue: bookingRevenue,
+        clientFeedback: bookingClientFeedback,
+        driverFeedback: bookingDriverFeedback,
       }).catch((metaErr) => console.warn('Meta update warning:', metaErr))
 
       toast.success(`Booking ${editingBooking.id} updated successfully!`)
@@ -1272,8 +1322,8 @@ export default function BookingsTab({
         return
       }
 
-      // Fetch booking comments, SPOC & payment status metadata for exported rows
-      const exportMetaMap: Record<string, { comments?: string; spoc?: string; paymentStatus?: BookingPaymentStatus }> = { ...bookingMetaMap }
+      // Fetch booking comments, SPOC, payment status, revenue & feedback metadata for exported rows
+      const exportMetaMap: Record<string, BookingMeta> = { ...bookingMetaMap }
       try {
         const { data: metaData } = await supabase
           .from('system_settings')
@@ -1282,16 +1332,10 @@ export default function BookingsTab({
         if (metaData) {
           metaData.forEach((row: { key: string; value: string }) => {
             const id = row.key.replace(/^booking_meta:/, '')
-            try {
-              const parsed = JSON.parse(row.value)
-              if (parsed && typeof parsed === 'object') {
-                exportMetaMap[id] = {
-                  comments: typeof parsed.comments === 'string' ? parsed.comments : '',
-                  spoc: typeof parsed.spoc === 'string' ? parsed.spoc : '',
-                  paymentStatus: isValidPaymentStatus(parsed.paymentStatus) ? parsed.paymentStatus : undefined,
-                }
-              }
-            } catch {}
+            const parsed = parseBookingMeta(row.value)
+            if (parsed) {
+              exportMetaMap[id] = parsed
+            }
           })
         }
       } catch {}
@@ -1301,6 +1345,13 @@ export default function BookingsTab({
         const meta = exportMetaMap[b.id] || {}
         const resolvedComments = meta.comments || b.comments || b.special_instructions || 'N/A'
         const resolvedSpoc = meta.spoc || b.spoc || assignedDriver?.managed_by || 'Not Assigned'
+        const rawRevenue = meta.revenue || (b.revenue !== undefined && b.revenue !== null ? String(b.revenue) : '')
+        const resolvedRevenue =
+          rawRevenue.trim() !== '' && !Number.isNaN(Number(rawRevenue))
+            ? Number(rawRevenue)
+            : rawRevenue.trim() || 'N/A'
+        const resolvedClientFeedback = meta.clientFeedback || b.client_feedback || 'N/A'
+        const resolvedDriverFeedback = meta.driverFeedback || b.driver_feedback || 'N/A'
 
         let statusLabel = 'Completed'
         if (b.trip_status === 'cancelled_by_driver') {
@@ -1331,12 +1382,15 @@ export default function BookingsTab({
           'Duration': b.duration || 'N/A',
           'Distance': b.distance || 'N/A',
           'Fare (₹)': b.fare ?? 'N/A',
+          'Revenue (₹)': resolvedRevenue,
           'Payment Type': formatPaymentStatusLabel(meta.paymentStatus) || b.payment_type || 'N/A',
           'Invoice ID': b.invoice_id || 'N/A',
           'Driver Name': assignedDriver?.full_name || (b.driver_id ? 'Driver Assigned' : 'Unassigned'),
           'Driver ID': assignedDriver?.unique_id || 'N/A',
           'Driver Phone': assignedDriver?.phone || 'N/A',
           'Comments': resolvedComments,
+          'Client Feedback': resolvedClientFeedback,
+          'Driver Feedback': resolvedDriverFeedback,
           'Special Instructions': b.special_instructions || 'N/A',
           'SPOC': resolvedSpoc,
           'Booked At': b.created_at ? new Date(b.created_at).toLocaleDateString('en-IN') : 'N/A',
@@ -1361,12 +1415,15 @@ export default function BookingsTab({
         { wch: 14 }, // Duration
         { wch: 14 }, // Distance
         { wch: 12 }, // Fare (₹)
+        { wch: 14 }, // Revenue (₹)
         { wch: 14 }, // Payment Type
         { wch: 16 }, // Invoice ID
         { wch: 22 }, // Driver Name
         { wch: 14 }, // Driver ID
         { wch: 16 }, // Driver Phone
         { wch: 30 }, // Comments
+        { wch: 30 }, // Client Feedback
+        { wch: 30 }, // Driver Feedback
         { wch: 28 }, // Special Instructions
         { wch: 20 }, // SPOC
         { wch: 14 }, // Booked At
@@ -1628,15 +1685,15 @@ export default function BookingsTab({
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-700 text-[10px] uppercase font-bold tracking-widest text-slate-300">
-                <th className="py-4 px-5">ID / Type</th>
-                <th className="py-4 px-5">Customer</th>
-                <th className="py-4 px-5">Details</th>
-                <th className="py-4 px-5">Locations</th>
-                <th className="py-4 px-5">Driver</th>
-                <th className="py-4 px-5">Comments</th>
-                <th className="py-4 px-5">SPOC</th>
-                <th className="py-4 px-5 text-right">Actions</th>
+              <tr className="border-b border-slate-700 text-[10px] uppercase font-bold tracking-widest text-slate-300 bg-slate-950/30">
+                <th className="py-3.5 px-4 whitespace-nowrap">ID / Type</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Customer</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Details</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Locations</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Driver</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">Comments</th>
+                <th className="py-3.5 px-4 whitespace-nowrap">SPOC</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 text-slate-200">
@@ -1667,8 +1724,8 @@ export default function BookingsTab({
                       }`}
                     >
                       {/* ID / Type */}
-                      <td className="py-4 px-5">
-                        <div className="space-y-1">
+                      <td className="py-4 px-4 align-top min-w-[140px]">
+                        <div className="space-y-1.5">
                           <div className="flex items-center gap-2 flex-wrap">
                             {hasUnreadApps && (
                               <span
@@ -1679,14 +1736,14 @@ export default function BookingsTab({
                                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-500" />
                               </span>
                             )}
-                            <p className="font-extrabold text-white">{b.id}</p>
+                            <p className="font-extrabold text-white whitespace-nowrap">{b.id}</p>
                             {hasUnreadApps && (
-                              <span className="inline-flex items-center gap-1 text-[8px] font-extrabold px-1.5 py-0.5 rounded-full bg-rose-500 text-white uppercase tracking-wider shadow-sm shadow-rose-500/40">
+                              <span className="inline-flex items-center gap-1 text-[8px] font-extrabold px-1.5 py-0.5 rounded-full bg-rose-500 text-white uppercase tracking-wider shadow-sm shadow-rose-500/40 whitespace-nowrap">
                                 {unreadApps.length} NEW {unreadApps.length === 1 ? 'APP' : 'APPS'}
                               </span>
                             )}
                             {!b.admin_approved && (
-                              <span className="inline-block text-[8px] font-extrabold px-1.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-amber-400 uppercase tracking-wider">
+                              <span className="inline-block text-[8px] font-extrabold px-1.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-amber-400 uppercase tracking-wider whitespace-nowrap">
                                 PENDING
                               </span>
                             )}
@@ -1696,34 +1753,37 @@ export default function BookingsTab({
                       </td>
 
                       {/* Customer */}
-                      <td className="py-4 px-5">
-                        <div className="space-y-0.5">
-                          <p className="font-extrabold text-white">{b.customer_name}</p>
-                          <p className="text-[10px] text-slate-300 font-semibold flex items-center gap-1">
-                            <Phone size={10} className="text-slate-450" /> {b.phone}
+                      <td className="py-4 px-4 align-top min-w-[150px]">
+                        <div className="space-y-1">
+                          <p className="font-extrabold text-white leading-snug">{b.customer_name}</p>
+                          <p className="text-[11px] text-slate-300 font-semibold flex items-center gap-1.5 whitespace-nowrap">
+                            <Phone size={11} className="text-slate-400 shrink-0" /> {b.phone}
                           </p>
                         </div>
                       </td>
 
                       {/* Details */}
-                      <td className="py-4 px-5">
-                        <div className="space-y-0.5">
-                          <p className="text-slate-200 font-bold">{b.vehicle}</p>
-                          <p className="text-[10px] text-slate-300 font-semibold flex items-center gap-1">
-                            <Calendar size={10} className="text-amber-500 shrink-0" /> {formatBookingDateTime(b.date_time, b.type)}
+                      <td className="py-4 px-4 align-top min-w-[225px]">
+                        <div className="space-y-1.5">
+                          <p className="text-slate-100 font-bold leading-snug">{b.vehicle}</p>
+                          <p className="text-[11px] text-slate-300 font-semibold flex items-center gap-1.5 whitespace-nowrap">
+                            <Calendar size={11} className="text-amber-500 shrink-0" />
+                            <span>{formatBookingDateTime(b.date_time, b.type)}</span>
                           </p>
-                          <p className="text-xs text-slate-200 font-semibold">
-                            <span className="text-sm font-extrabold text-amber-400">₹{b.fare}</span> • {b.duration}
+                          <p className="text-xs text-slate-200 font-semibold whitespace-nowrap">
+                            <span className="text-sm font-extrabold text-amber-400">₹{b.fare}</span>
+                            <span className="text-slate-500 mx-1.5">•</span>
+                            <span>{b.duration}</span>
                           </p>
                           {b.invoice_id && (
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <p className="text-[9px] text-amber-400 font-mono">
+                            <div className="flex items-center gap-1.5 whitespace-nowrap">
+                              <p className="text-[10px] text-amber-400 font-mono">
                                 Inv: {b.invoice_id}
                               </p>
                               {b.invoice_image && (
                                 <button
                                   onClick={() => setViewingInvoice(b.invoice_image || null)}
-                                  className="text-[9px] text-blue-400 hover:text-blue-300 font-bold hover:underline cursor-pointer"
+                                  className="text-[10px] text-blue-400 hover:text-blue-300 font-bold hover:underline cursor-pointer"
                                 >
                                   (View)
                                 </button>
@@ -1731,35 +1791,37 @@ export default function BookingsTab({
                             </div>
                           )}
                           {bookingMetaMap[b.id]?.paymentStatus && (
-                            <span
-                              className={`inline-block text-[9px] font-bold px-1.5 py-0.5 rounded border mt-0.5 ${
-                                bookingMetaMap[b.id]?.paymentStatus === 'completed'
-                                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-                                  : bookingMetaMap[b.id]?.paymentStatus === 'driver_pending'
-                                  ? 'bg-amber-500/10 text-amber-400 border-amber-500/25'
-                                  : 'bg-rose-500/10 text-rose-400 border-rose-500/25'
-                              }`}
-                            >
-                              Payment: {formatPaymentStatusLabel(bookingMetaMap[b.id]?.paymentStatus)}
-                            </span>
+                            <div>
+                              <span
+                                className={`inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-md border whitespace-nowrap ${
+                                  bookingMetaMap[b.id]?.paymentStatus === 'completed'
+                                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
+                                    : bookingMetaMap[b.id]?.paymentStatus === 'driver_pending'
+                                    ? 'bg-amber-500/10 text-amber-400 border-amber-500/25'
+                                    : 'bg-rose-500/10 text-rose-400 border-rose-500/25'
+                                }`}
+                              >
+                                Payment: {formatPaymentStatusLabel(bookingMetaMap[b.id]?.paymentStatus)}
+                              </span>
+                            </div>
                           )}
                         </div>
                       </td>
 
                       {/* Locations */}
-                      <td className="py-4 px-5 max-w-[200px]">
-                        <div className="space-y-1 font-semibold">
-                          <p className="text-[10px] text-slate-200 truncate" title={b.pickup}>
+                      <td className="py-4 px-4 align-top min-w-[200px] max-w-[250px]">
+                        <div className="space-y-1.5 font-semibold">
+                          <p className="text-[11px] text-slate-200 truncate" title={b.pickup}>
                             <span className="text-emerald-400 font-bold">P:</span> {b.pickup}
                           </p>
-                          <p className="text-[10px] text-slate-200 truncate" title={b.drop}>
-                            <span className="text-rose-455 font-bold">D:</span> {b.drop}
+                          <p className="text-[11px] text-slate-200 truncate" title={b.drop}>
+                            <span className="text-rose-400 font-bold">D:</span> {b.drop}
                           </p>
                         </div>
                       </td>
 
                       {/* Driver Assignment */}
-                      <td className="py-4 px-5">
+                      <td className="py-4 px-4 align-top min-w-[160px]">
                         {assignedDriver ? (
                           <div className="space-y-1">
                             <button
@@ -1837,7 +1899,7 @@ export default function BookingsTab({
                       </td>
 
                       {/* Comments */}
-                      <td className="py-4 px-5 max-w-[220px] min-w-[165px]">
+                      <td className="py-4 px-4 align-top max-w-[230px] min-w-[175px]">
                         {(() => {
                           const meta = bookingMetaMap[b.id] || {}
                           const adminComment = meta.comments || b.comments || ''
@@ -1929,7 +1991,7 @@ export default function BookingsTab({
                       </td>
 
                       {/* SPOC */}
-                      <td className="py-4 px-5 min-w-[145px]">
+                      <td className="py-4 px-4 align-top min-w-[135px]">
                         {(() => {
                           const meta = bookingMetaMap[b.id] || {}
                           const explicitSpoc = meta.spoc || b.spoc || ''
@@ -2024,7 +2086,7 @@ export default function BookingsTab({
                       </td>
 
                       {/* Actions */}
-                      <td className="py-2.5 px-5 text-right whitespace-nowrap">
+                      <td className="py-4 px-4 align-top text-right whitespace-nowrap">
                         <div className="flex flex-col items-end gap-1.5 w-fit ml-auto">
                           {/* Row 1: Action Controls & Status Badge */}
                           <div className="flex items-center justify-end gap-1.5 flex-nowrap whitespace-nowrap">
@@ -2903,6 +2965,44 @@ export default function BookingsTab({
                         onChange={(e) => setInvoiceId(e.target.value)}
                         className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-amber-500"
                         placeholder="e.g. INV-12345"
+                      />
+                    </div>
+
+                    {/* Revenue */}
+                    <div className="space-y-1 sm:col-span-2">
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Revenue (₹)</label>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={bookingRevenue}
+                        onChange={(e) => setBookingRevenue(e.target.value)}
+                        className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-emerald-500"
+                        placeholder="e.g. 500"
+                      />
+                    </div>
+
+                    {/* Client Feedback */}
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Client Feedback</label>
+                      <textarea
+                        rows={2}
+                        value={bookingClientFeedback}
+                        onChange={(e) => setBookingClientFeedback(e.target.value)}
+                        className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-sky-500 resize-none"
+                        placeholder="Feedback from client..."
+                      />
+                    </div>
+
+                    {/* Driver Feedback */}
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Driver Feedback</label>
+                      <textarea
+                        rows={2}
+                        value={bookingDriverFeedback}
+                        onChange={(e) => setBookingDriverFeedback(e.target.value)}
+                        className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-lg text-white focus:outline-none focus:border-violet-500 resize-none"
+                        placeholder="Feedback from driver..."
                       />
                     </div>
                   </div>
