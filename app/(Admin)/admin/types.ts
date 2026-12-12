@@ -115,6 +115,7 @@ export interface DashboardStats {
   pendingBookingsCount: number
   pendingEnquiriesCount?: number
   suspendedDriversCount?: number
+  openTicketsCount?: number
 }
 
 export interface Enquiry {
@@ -134,5 +135,33 @@ export interface BookingApplication {
   status: 'pending' | 'accepted' | 'rejected'
   created_at: string
   driver?: Driver | null
+}
+
+export type TicketStatus = 'open' | 'in_progress' | 'resolved'
+export type TicketPriority = 'low' | 'medium' | 'high'
+export type TicketCategory =
+  | 'booking_issue'
+  | 'payment_payout'
+  | 'customer_behavior'
+  | 'app_technical'
+  | 'account_documents'
+  | 'other'
+
+export interface DriverTicket {
+  id: string
+  driver_id: string
+  driver_name: string
+  driver_phone: string
+  driver_unique_id?: string | null
+  driver_area?: string | null
+  category: TicketCategory
+  priority: TicketPriority
+  booking_id?: string | null
+  subject: string
+  description: string
+  status: TicketStatus
+  admin_notes?: string | null
+  created_at: string
+  updated_at: string
 }
 

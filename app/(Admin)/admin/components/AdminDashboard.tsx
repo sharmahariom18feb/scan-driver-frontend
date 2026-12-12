@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useRef, useMemo } from 'react'
-import { LayoutDashboard, Briefcase, Users, UserX, LogOut, Menu, X, Bell, BellRing, MessageSquare, ChevronLeft, ChevronRight, PlusCircle, UserPlus, Zap, CheckCircle2, Sparkles, Check, Eye, Phone, MapPin, Car } from 'lucide-react'
+import { LayoutDashboard, Briefcase, Users, UserX, LogOut, Menu, X, Bell, BellRing, MessageSquare, ChevronLeft, ChevronRight, PlusCircle, UserPlus, Zap, CheckCircle2, Sparkles, Check, Eye, Phone, MapPin, Car, LifeBuoy } from 'lucide-react'
 import { useTheme } from 'next-themes'
 import { supabase } from '@/lib/supabaseClient'
 import { toast } from 'sonner'
@@ -12,6 +12,7 @@ import BookingsTab from './BookingsTab'
 import DriversTab from './DriversTab'
 import EnquiriesTab from './EnquiriesTab'
 import FakeBookingsTab from './FakeBookingsTab'
+import TicketsTab from './TicketsTab'
 
 const READ_APPS_STORAGE_KEY = 'scandriver_admin_read_monthly_apps'
 const READ_APPS_SETTING_KEY = 'read_monthly_application_ids'
@@ -66,8 +67,9 @@ interface AdminDashboardProps {
 
 export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardProps) {
   const { theme, setTheme } = useTheme()
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'bookings' | 'history' | 'fake-bookings' | 'drivers' | 'suspended-drivers' | 'enquiries'>('dashboard')
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'bookings' | 'history' | 'fake-bookings' | 'drivers' | 'suspended-drivers' | 'enquiries' | 'tickets'>('dashboard')
   const [activeFakeCount, setActiveFakeCount] = useState<number>(0)
+  const [ticketsRefreshKey, setTicketsRefreshKey] = useState<number>(0)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [isCollapsed, setIsCollapsed] = useState(false)
 
@@ -122,6 +124,7 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
     pendingDriversCount: 0,
     pendingBookingsCount: 0,
     pendingEnquiriesCount: 0,
+    openTicketsCount: 0,
   })
 
   // Fetch Auto Approval & Read Applications Settings
@@ -392,7 +395,8 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
         pendingEnquiriesRes,
         suspendedDriversRes,
         activeFakeRes,
-        bookingMetaRes
+        bookingMetaRes,
+        driverTicketsRes
       ] = await Promise.all([
         supabase.from('bookings').select('*', { count: 'exact', head: true }).or('is_fake.is.null,is_fake.eq.false'),
         supabase.from('bookings').select('*', { count: 'exact', head: true }).eq('status', 'available').or('is_fake.is.null,is_fake.eq.false'),
@@ -407,7 +411,8 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
         supabase.from('customer_enquiries').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
         supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'DRIVER').eq('is_suspended', true),
         supabase.from('bookings').select('*', { count: 'exact', head: true }).eq('is_fake', true).eq('status', 'available'),
-        supabase.from('system_settings').select('key, value').like('key', 'booking_meta:%')
+        supabase.from('system_settings').select('key, value').like('key', 'booking_meta:%'),
+        supabase.from('system_settings').select('key, value').like('key', 'driver_ticket:%')
       ])
 
       if (recentBookingsRes.error) throw recentBookingsRes.error
@@ -465,6 +470,18 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
       setBookings(castedBookings)
       setDrivers(castedDrivers)
 
+      let openTicketsCount = 0
+      if (driverTicketsRes?.data) {
+        driverTicketsRes.data.forEach((row: { key: string; value: string }) => {
+          try {
+            const parsed = JSON.parse(row.value)
+            if (parsed && parsed.status === 'open') {
+              openTicketsCount += 1
+            }
+          } catch {}
+        })
+      }
+
       setStats({
         totalBookings: totalBookingsRes.count || 0,
         availableBookings: availableBookingsRes.count || 0,
@@ -477,6 +494,7 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
         pendingBookingsCount: pendingBookingsRes.count || 0,
         pendingEnquiriesCount: pendingEnquiriesRes.count || 0,
         suspendedDriversCount: suspendedDriversRes.count || 0,
+        openTicketsCount,
       })
       setActiveFakeCount(activeFakeRes?.count || 0)
     } catch (err: any) {
@@ -585,6 +603,13 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
           if (typeof changedKey === 'string' && changedKey.startsWith('booking_meta:')) {
             fetchData()
           }
+          if (typeof changedKey === 'string' && changedKey.startsWith('driver_ticket:')) {
+            fetchData()
+            setTicketsRefreshKey((k) => k + 1)
+            if (payload.eventType === 'INSERT') {
+              toast.info('New Support Ticket raised by a driver!')
+            }
+          }
         }
       )
       .subscribe()
@@ -680,6 +705,7 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
               { id: 'drivers' as const, label: 'Drivers', icon: Users },
               { id: 'suspended-drivers' as const, label: 'Suspended Drivers', icon: UserX },
               { id: 'enquiries' as const, label: 'Enquiries', icon: MessageSquare },
+              { id: 'tickets' as const, label: 'Driver Tickets', icon: LifeBuoy },
             ].map((item) => {
               const Icon = item.icon
               const isActive = activeTab === item.id
@@ -752,6 +778,17 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
                       {stats.pendingEnquiriesCount}
                     </span>
                   ) : null}
+                  {item.id === 'tickets' && stats.openTicketsCount && stats.openTicketsCount > 0 ? (
+                    <span
+                      className={`bg-rose-500 text-white font-extrabold text-[9px] rounded-full transition-all duration-300 ${
+                        isCollapsed
+                          ? 'lg:absolute lg:top-1 lg:right-1.5 lg:px-1.5 lg:py-0.5'
+                          : 'ml-auto px-2 py-0.5'
+                      }`}
+                    >
+                      {stats.openTicketsCount}
+                    </span>
+                  ) : null}
                 </button>
               )
             })}
@@ -795,7 +832,7 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
               <Menu size={20} />
             </button>
             <span className="text-xs font-bold text-slate-200 capitalize hidden sm:inline-block">
-              Root Console / {activeTab === 'history' ? 'Booking History' : activeTab === 'suspended-drivers' ? 'Suspended Drivers' : activeTab}
+              Root Console / {activeTab === 'history' ? 'Booking History' : activeTab === 'suspended-drivers' ? 'Suspended Drivers' : activeTab === 'tickets' ? 'Driver Tickets' : activeTab}
             </span>
           </div>
 
@@ -964,6 +1001,13 @@ export default function AdminDashboard({ adminUser, onLogout }: AdminDashboardPr
               {activeTab === 'enquiries' && (
                 <EnquiriesTab
                   onRefresh={fetchData}
+                />
+              )}
+
+              {activeTab === 'tickets' && (
+                <TicketsTab
+                  onRefresh={fetchData}
+                  refreshKey={ticketsRefreshKey}
                 />
               )}
             </>

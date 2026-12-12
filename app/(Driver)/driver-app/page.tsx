@@ -14,6 +14,7 @@ import {
   Moon,
   Sun,
   ArrowLeft,
+  LifeBuoy,
 } from 'lucide-react'
 import { toast, Toaster } from 'sonner'
 import { AppDispatch, RootState } from '@/redux/store'
@@ -50,6 +51,7 @@ import AlertsTab from '@/components/driver/AlertsTab'
 import ProfileTab from '@/components/driver/ProfileTab'
 import BookingDetailModal from '@/components/driver/BookingDetailModal'
 import AcceptBookingModal from '@/components/driver/AcceptBookingModal'
+import RaiseTicketModal from '@/components/driver/RaiseTicketModal'
 
 export default function DriverApp() {
   const dispatch = useDispatch<AppDispatch>()
@@ -105,6 +107,9 @@ export default function DriverApp() {
 
   // Booking filtering: 'current' | 'history'
   const [bookingFilter, setBookingFilter] = useState<'current' | 'history'>('current')
+
+  // Raise Support Ticket Modal
+  const [isTicketModalOpen, setIsTicketModalOpen] = useState(false)
 
   // Initial check with safety timeout to prevent infinite loader
   // (e.g. BFCache / back-button navigation state freezing)
@@ -839,26 +844,37 @@ export default function DriverApp() {
       <Toaster position="top-center" richColors />
 
       {/* 1. Header */}
-      <header className="px-5 py-4 border-b border-border/10 flex items-center justify-between bg-card/50 backdrop-blur-md sticky top-0 z-40">
-        <div className="flex items-center gap-2">
+      <header className="px-4 sm:px-5 py-3.5 border-b border-border/10 flex items-center justify-between gap-2 bg-card/50 backdrop-blur-md sticky top-0 z-40">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           {activeTab !== 'home' && (
             <button
               onClick={() => setActiveTab('home')}
-              className="p-1 rounded-full text-text-muted hover:text-foreground hover:bg-surface2 transition-all mr-1"
+              className="p-1 rounded-full text-text-muted hover:text-foreground hover:bg-surface2 transition-all shrink-0"
             >
               <ArrowLeft size={18} />
             </button>
           )}
-          <span className="font-display font-bold text-xl tracking-wider text-gold-light">
+          <span className="font-display font-bold text-lg sm:text-xl tracking-wider text-gold-light truncate">
             SCAN<span className="text-foreground">DRIVER</span>
           </span>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          {/* Raise Support Ticket */}
+          <button
+            type="button"
+            onClick={() => setIsTicketModalOpen(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-[10px] sm:text-[11px] font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap"
+            title="Raise a support ticket"
+          >
+            <LifeBuoy size={13} className="shrink-0" />
+            <span>Raise Ticket</span>
+          </button>
+
           {/* Light/Dark Toggle */}
           <button
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            className="p-2 rounded-full border border-border/10 text-text-muted hover:text-gold-light transition-colors"
+            className="p-2 rounded-full border border-border/10 text-text-muted hover:text-gold-light transition-colors shrink-0 cursor-pointer"
           >
             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
           </button>
@@ -869,7 +885,7 @@ export default function DriverApp() {
               setActiveTab('alerts')
               dispatch(markAllNotificationsAsRead())
             }}
-            className="relative p-2 rounded-full hover:bg-surface2 transition-all text-foreground"
+            className="relative p-2 rounded-full hover:bg-surface2 transition-all text-foreground shrink-0 cursor-pointer"
           >
             <Bell size={18} />
             {unreadNotificationsCount > 0 && (
@@ -1039,6 +1055,13 @@ export default function DriverApp() {
           onConfirm={handleConfirmAccept}
         />
       )}
+
+      {/* 6. Raise Support Ticket Modal */}
+      <RaiseTicketModal
+        isOpen={isTicketModalOpen}
+        onClose={() => setIsTicketModalOpen(false)}
+        driverBookings={myTrips}
+      />
     </div>
   )
 }
