@@ -31,8 +31,6 @@ import {
   markAllNotificationsAsRead,
   fetchBookings,
   fetchNotifications,
-  sendDriverOtp,
-  verifyDriverOtp,
   normalizePhone,
   Booking,
   fetchDriverProfile,
@@ -83,12 +81,6 @@ export default function DriverApp() {
   const [phone, setPhone] = useState('')
   const [currentArea, setCurrentArea] = useState('')
   const [licenseNo, setLicenseNo] = useState('')
-
-  // Multi-option login state
-  const [loginMethod, setLoginMethod] = useState<'password' | 'otp'>('password')
-  const [otpSent, setOtpSent] = useState(false)
-  const [otpCode, setOtpCode] = useState('')
-  const [resendTimer, setResendTimer] = useState(0)
 
   // Edit Profile local state
   const [editFullName, setEditFullName] = useState('')
@@ -174,19 +166,6 @@ export default function DriverApp() {
       }
     }
   }, [isAuthenticated, info, dispatch])
-
-  // Countdown timer for OTP resend
-  useEffect(() => {
-    let interval: any = null
-    if (resendTimer > 0) {
-      interval = setInterval(() => {
-        setResendTimer((prev) => prev - 1)
-      }, 1000)
-    } else if (resendTimer === 0 && interval) {
-      clearInterval(interval)
-    }
-    return () => clearInterval(interval)
-  }, [resendTimer])
 
   // Real-time Supabase subscriptions when logged in
   useEffect(() => {
@@ -343,56 +322,20 @@ export default function DriverApp() {
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault()
     if (isLoginMode) {
-      if (loginMethod === 'password') {
-        if (!phone) {
-          toast.error('Please enter your mobile number')
-          return
-        }
-        const normalizedPhone = normalizePhone(phone)
-        const result = await dispatch(loginDriver({ phone: normalizedPhone, password }))
-        if (loginDriver.fulfilled.match(result)) {
-          toast.success(`Welcome back, ${result.payload.fullName}!`)
-          // Automatically request & sync FCM push notification token on login
-          syncDriverFcmToken(result.payload.id, true)
-        } else {
-          const errMsg = result.payload as string || 'Failed to login'
-          toast.error(errMsg)
-          setPassword('')
-        }
+      if (!phone) {
+        toast.error('Please enter your mobile number')
+        return
+      }
+      const normalizedPhone = normalizePhone(phone)
+      const result = await dispatch(loginDriver({ phone: normalizedPhone, password }))
+      if (loginDriver.fulfilled.match(result)) {
+        toast.success(`Welcome back, ${result.payload.fullName}!`)
+        // Automatically request & sync FCM push notification token on login
+        syncDriverFcmToken(result.payload.id, true)
       } else {
-        // OTP Mode
-        if (!phone) {
-          toast.error('Please enter your mobile number')
-          return
-        }
-        const normalizedPhone = normalizePhone(phone)
-        if (!otpSent) {
-          const result = await dispatch(sendDriverOtp(normalizedPhone))
-          if (sendDriverOtp.fulfilled.match(result)) {
-            setOtpSent(true)
-            setResendTimer(30)
-            toast.success('OTP sent successfully to your phone!')
-          } else {
-            const errMsg = result.payload as string || 'Failed to send OTP'
-            toast.error(errMsg)
-          }
-        } else {
-          if (!otpCode) {
-            toast.error('Please enter the OTP code')
-            return
-          }
-          const result = await dispatch(verifyDriverOtp({ phone: normalizedPhone, code: otpCode }))
-          if (verifyDriverOtp.fulfilled.match(result)) {
-            toast.success(`Welcome back, ${result.payload.fullName}!`)
-            // Automatically request & sync FCM push notification token on login
-            syncDriverFcmToken(result.payload.id, true)
-          } else {
-            const errMsg = result.payload as string || 'Failed to verify OTP'
-            toast.error(errMsg)
-            setOtpSent(false)
-            setOtpCode('')
-          }
-        }
+        const errMsg = result.payload as string || 'Failed to login'
+        toast.error(errMsg)
+        setPassword('')
       }
     } else {
       if (!fullName || !phone || !licenseNo) {
@@ -429,22 +372,6 @@ export default function DriverApp() {
       if (error) throw error
     } catch (err: any) {
       toast.error(err.message || 'Google Login failed')
-    }
-  }
-
-  const handleResendOtp = async () => {
-    if (!phone) {
-      toast.error('Please enter your mobile number')
-      return
-    }
-    const normalizedPhone = normalizePhone(phone)
-    setResendTimer(30)
-    const result = await dispatch(sendDriverOtp(normalizedPhone))
-    if (sendDriverOtp.fulfilled.match(result)) {
-      toast.success('OTP resent successfully!')
-    } else {
-      const errMsg = result.payload as string || 'Failed to resend OTP'
-      toast.error(errMsg)
     }
   }
 
@@ -809,7 +736,6 @@ export default function DriverApp() {
         <AuthScreen
           handleAuth={handleAuth}
           handleGoogleLogin={handleGoogleLogin}
-          handleResendOtp={handleResendOtp}
           password={password}
           setPassword={setPassword}
           showPassword={showPassword}
@@ -824,13 +750,6 @@ export default function DriverApp() {
           setLicenseNo={setLicenseNo}
           isLoginMode={isLoginMode}
           setIsLoginMode={setIsLoginMode}
-          loginMethod={loginMethod}
-          setLoginMethod={setLoginMethod}
-          otpSent={otpSent}
-          setOtpSent={setOtpSent}
-          otpCode={otpCode}
-          setOtpCode={setOtpCode}
-          resendTimer={resendTimer}
           loading={loading}
           error={error}
         />

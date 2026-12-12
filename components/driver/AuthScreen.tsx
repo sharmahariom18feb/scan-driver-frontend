@@ -10,7 +10,6 @@ import logoSd from '../../public/icons/logo-sd.png'
 interface AuthScreenProps {
   handleAuth: (e: React.FormEvent) => Promise<void>
   handleGoogleLogin: () => Promise<void>
-  handleResendOtp: () => Promise<void>
 
   password: string
   setPassword: (val: string) => void
@@ -26,13 +25,6 @@ interface AuthScreenProps {
   setLicenseNo: (val: string) => void
   isLoginMode: boolean
   setIsLoginMode: (val: boolean) => void
-  loginMethod: 'password' | 'otp'
-  setLoginMethod: (val: 'password' | 'otp') => void
-  otpSent: boolean
-  setOtpSent: (val: boolean) => void
-  otpCode: string
-  setOtpCode: (val: string) => void
-  resendTimer: number
   loading: boolean
   error: string | null
 }
@@ -40,7 +32,6 @@ interface AuthScreenProps {
 export default function AuthScreen({
   handleAuth,
   handleGoogleLogin,
-  handleResendOtp,
 
   password,
   setPassword,
@@ -56,13 +47,6 @@ export default function AuthScreen({
   setLicenseNo,
   isLoginMode,
   setIsLoginMode,
-  loginMethod,
-  setLoginMethod,
-  otpSent,
-  setOtpSent,
-  otpCode,
-  setOtpCode,
-  resendTimer,
   loading,
   error,
 }: AuthScreenProps) {
@@ -82,40 +66,12 @@ export default function AuthScreen({
 
       <div className="mt-2 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-background/40 backdrop-blur-md py-8 px-6 shadow-xl border border-border/20 rounded-xl">
-          {/* Login Method Sub-selector */}
+          {/* Login Header */}
           {isLoginMode && (
-            <div className="flex justify-center gap-6 mb-6 border-b border-border/10 pb-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setLoginMethod('otp')
-                  setOtpSent(false)
-                }}
-                className={cn(
-                  'pb-1 text-sm font-bold uppercase tracking-wider transition-all duration-300 border-b-2 outline-none',
-                  loginMethod === 'otp'
-                    ? 'border-primary text-gold-light'
-                    : 'border-transparent text-text-muted hover:text-foreground'
-                )}
-              >
-                Phone OTP
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLoginMethod('password')
-                  setOtpSent(false)
-                }}
-                className={cn(
-                  'pb-1 text-sm font-bold uppercase tracking-wider transition-all duration-300 border-b-2 outline-none',
-                  loginMethod === 'password'
-                    ? 'border-primary text-gold-light'
-                    : 'border-transparent text-text-muted hover:text-foreground'
-                )}
-              >
+            <div className="flex justify-center mb-6 border-b border-border/10 pb-3">
+              <span className="pb-1 text-sm font-bold uppercase tracking-wider border-b-2 border-primary text-gold-light">
                 Password Login
-              </button>
-
+              </span>
             </div>
           )}
 
@@ -213,110 +169,50 @@ export default function AuthScreen({
 
 
             {isLoginMode && (
-              loginMethod === 'password' ? (
-                <>
-                  <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-text-muted mb-1">
-                      Mobile Number
-                    </label>
-                    <div className="flex rounded-md border border-border/30 bg-surface focus-within:border-primary focus-within:ring-1 focus-within:ring-primary overflow-hidden">
-                      <span className="flex items-center justify-center px-3 text-base text-text-muted bg-surface2 border-r border-border/20 font-semibold select-none">
-                        +91
-                      </span>
-                      <input
-                        type="tel"
-                        required
-                        pattern="[0-9]{10}"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                        className="flex-1 px-3 py-2 text-base bg-transparent focus:outline-none text-foreground"
-                        placeholder="9876543210"
-                      />
-                    </div>
+              <>
+                <div>
+                  <label className="block text-sm font-semibold uppercase tracking-wider text-text-muted mb-1">
+                    Mobile Number
+                  </label>
+                  <div className="flex rounded-md border border-border/30 bg-surface focus-within:border-primary focus-within:ring-1 focus-within:ring-primary overflow-hidden">
+                    <span className="flex items-center justify-center px-3 text-base text-text-muted bg-surface2 border-r border-border/20 font-semibold select-none">
+                      +91
+                    </span>
+                    <input
+                      type="tel"
+                      required
+                      pattern="[0-9]{10}"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      className="flex-1 px-3 py-2 text-base bg-transparent focus:outline-none text-foreground"
+                      placeholder="9876543210"
+                    />
                   </div>
+                </div>
 
+                <div className="relative">
+                  <label className="block text-sm font-semibold uppercase tracking-wider text-text-muted mb-1">
+                    Password
+                  </label>
                   <div className="relative">
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-text-muted mb-1">
-                      Password
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="w-full pl-3 pr-10 py-2 text-base bg-surface rounded-md border border-border/30 focus:border-primary focus:outline-none text-foreground transition-colors"
-                        placeholder="••••••••"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-text-muted hover:text-foreground"
-                      >
-                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full pl-3 pr-10 py-2 text-base bg-surface rounded-md border border-border/30 focus:border-primary focus:outline-none text-foreground transition-colors"
+                      placeholder="••••••••"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-text-muted hover:text-foreground"
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
                   </div>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <label className="block text-sm font-semibold uppercase tracking-wider text-text-muted mb-1">
-                      Mobile Number
-                    </label>
-                    <div className="flex rounded-md border border-border/30 bg-surface focus-within:border-primary focus-within:ring-1 focus-within:ring-primary overflow-hidden">
-                      <span className="flex items-center justify-center px-3 text-base text-text-muted bg-surface2 border-r border-border/20 font-semibold select-none">
-                        +91
-                      </span>
-                      <input
-                        type="tel"
-                        required
-                        disabled={otpSent}
-                        pattern="[0-9]{10}"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                        className="flex-1 px-3 py-2 text-base bg-transparent focus:outline-none text-foreground disabled:opacity-50"
-                        placeholder="9876543210"
-                      />
-                    </div>
-                  </div>
-
-                  {otpSent && (
-                    <div className="space-y-2">
-                      <label className="block text-sm font-semibold uppercase tracking-wider text-text-muted mb-1">
-                        Enter 6-digit OTP
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={6}
-                        value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value)}
-                        className="w-full px-3 py-2 text-base bg-surface rounded-md border border-border/30 focus:border-primary focus:outline-none text-foreground text-center tracking-widest font-mono transition-colors"
-                        placeholder="123456"
-                      />
-                      <div className="flex justify-between items-center text-sm">
-                        <span className="text-text-muted">
-                          Didn't receive code?
-                        </span>
-                        {resendTimer > 0 ? (
-                          <span className="text-gold-light font-semibold">
-                            Resend in {resendTimer}s
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={handleResendOtp}
-                            className="text-gold-light hover:underline font-semibold cursor-pointer bg-transparent border-0 p-0"
-                          >
-                            Resend OTP
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </>
-              )
+                </div>
+              </>
             )}
 
             <button
@@ -327,11 +223,7 @@ export default function AuthScreen({
               {loading ? (
                 <div className="h-5 w-5 border-2 border-black border-t-transparent rounded-full animate-spin" />
               ) : isLoginMode ? (
-                loginMethod === 'otp' ? (
-                  otpSent ? 'VERIFY OTP & LOG IN' : 'SEND OTP'
-                ) : (
-                  'LOG IN'
-                )
+                'LOG IN'
               ) : (
                 'SIGN UP'
               )}
